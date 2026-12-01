@@ -51,7 +51,7 @@ final class SQF_Validator {
 
 		// --- B. Personal details -----------------------------------------------
 		$name_msg          = 'Enter your full name using letters, spaces, full stops, apostrophes or hyphens.';
-		$data['full_name'] = $this->person_name( $post, 'full_name', 'sqf-full_name', $name_msg );
+		$data['full_name'] = $this->person_name( $post, 'full_name', 'sqf-full_name', $name_msg, 'Enter your full name.' );
 
 		$dob = $this->date_of_birth( $post );
 		if ( $dob ) {
@@ -138,7 +138,11 @@ final class SQF_Validator {
 	// ------------------------------------------------------------------------
 
 	private function date_of_birth( array $post ) {
-		$raw  = $this->scalar( $post, 'dob' );
+		$raw = $this->scalar( $post, 'dob' );
+		if ( '' === trim( $raw ) ) {
+			$this->error( 'sqf-dob', 'Enter your date of birth.' );
+			return null;
+		}
 		$date = self::parse_date( $raw );
 		if ( ! $date || $date >= $this->today ) {
 			$this->error( 'sqf-dob', 'Enter your date of birth as a real date, for example 15/08/1995.' );
@@ -440,7 +444,8 @@ final class SQF_Validator {
 
 	private function error( $id, $message ) {
 		if ( ! isset( $this->errors[ $id ] ) ) {
-			$this->errors[ $id ] = $message;
+			// A label ending in a full stop ("B.Ed.") must not give "B.Ed..".
+			$this->errors[ $id ] = preg_replace( '/\.\.$/', '.', $message );
 		}
 	}
 
@@ -494,10 +499,14 @@ final class SQF_Validator {
 		return $value;
 	}
 
-	private function person_name( array $source, $key, $id, $message ) {
+	private function person_name( array $source, $key, $id, $message, $empty_message = null ) {
 		$raw   = $this->scalar( $source, $key );
 		$value = $this->collapse( $raw );
 		$len   = mb_strlen( $value, 'UTF-8' );
+		if ( '' === $value ) {
+			$this->error( $id, $empty_message ?: $message );
+			return null;
+		}
 		if (
 			! self::safe_text( $raw )
 			|| $len < 2 || $len > 140

@@ -120,9 +120,28 @@
 	});
 	form.addEventListener('change', function (e) {
 		if (e.target.closest('[data-sqf-exp]')) { updateTotals(); }
+		if (e.target.id === 'sqf-fresher') { applyFresher(true); }
 		if (e.target.id === 'sqf-fresher' || /\[current\]$/.test(e.target.name || '')) { applyEmployed(); }
 	});
 	updateTotals();
+
+	// --- Freshers: hide the experience rows ----------------------------------
+	// Hidden rows are disabled so they are not sent; unticking brings them
+	// back with whatever was typed.
+	var experience = form.querySelector('.sqf-experience');
+	function applyFresher(isChange) {
+		var fresher = document.getElementById('sqf-fresher');
+		if (!fresher || !experience) { return; }
+		experience.hidden = fresher.checked;
+		experience.querySelectorAll('input, textarea, select').forEach(function (el) {
+			el.disabled = fresher.checked;
+		});
+		if (!fresher.checked) { updateTotals(); } // Re-disables "To" for current jobs.
+		if (isChange) {
+			announce(fresher.checked ? 'Work experience section hidden.' : 'Work experience section shown.');
+		}
+	}
+	applyFresher(false);
 
 	// --- Current CTC and notice period: required only while working ---------
 	function applyEmployed() {
@@ -163,6 +182,12 @@
 		var hasInk = false;
 
 		function reset() {
+			// Match the canvas pixels to its shown shape (3:1, or 2:1 on phones)
+			// so strokes are not stretched. Changing the size clears the canvas.
+			if (canvas.clientWidth > 0) {
+				var h = Math.round(canvas.width * canvas.clientHeight / canvas.clientWidth);
+				if (h > 0 && h !== canvas.height) { canvas.height = h; }
+			}
 			ctx.fillStyle = '#ffffff';
 			ctx.fillRect(0, 0, canvas.width, canvas.height);
 			ctx.strokeStyle = '#000000';
@@ -234,8 +259,11 @@
 			canvas.focus();
 		});
 
-		reset();
 		showDraw();
+		reset();
+		window.addEventListener('resize', function () {
+			if (!hasInk && !drawBox.hidden) { reset(); }
+		});
 	}
 
 	// --- Prevent accidental double submission -------------------------------

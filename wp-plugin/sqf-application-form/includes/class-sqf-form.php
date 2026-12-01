@@ -28,6 +28,26 @@ final class SQF_Form {
 		add_shortcode( self::SHORTCODE, array( __CLASS__, 'shortcode' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'handle_request' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
+		add_filter( 'document_title_parts', array( __CLASS__, 'title_parts' ) );
+	}
+
+	/**
+	 * Starts the browser tab title with the outcome, which screen readers
+	 * announce first when the page loads. TODO(verify) Divi 4.0.4 builds its
+	 * title with wp_get_document_title() (theme support 'title-tag').
+	 */
+	public static function title_parts( $parts ) {
+		if ( ! is_array( $parts ) || ! isset( $parts['title'] ) || ! self::page_has_form() ) {
+			return $parts;
+		}
+		if ( self::$state['errors'] ) {
+			$parts['title'] = 'Error: ' . $parts['title'];
+		} elseif ( isset( $_GET['sqf_done'] ) && ! self::$state['submitted'] ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$token          = (string) wp_unslash( $_GET['sqf_done'] ); // phpcs:ignore WordPress.Security.NonceVerification
+			$valid          = preg_match( '/^[0-9a-f]{32}$/', $token ) && is_array( get_transient( 'sqf_done_' . $token ) );
+			$parts['title'] = ( $valid ? 'Application submitted – ' : 'Confirmation expired – ' ) . $parts['title'];
+		}
+		return $parts;
 	}
 
 	private static function page_has_form() {
