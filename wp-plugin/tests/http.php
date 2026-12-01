@@ -134,6 +134,18 @@ $second = load_form();
 t_ok( $second['token'] !== $form['token'], 'each page load gets a different token' );
 
 // =============================================================================
+t_section( 'Form page: labels and headings (checkpoint 4 fixes)' );
+t_ok( preg_match_all( '#<legend><h2 class="sqf-section-title">#', $r['body'] ) >= 8, 'every form section title is a real heading (F6)' );
+t_ok( false !== strpos( $r['body'], 'Current CTC (LPA)' ) && false !== strpos( $r['body'], 'Expected CTC (LPA)' ), 'CTC is asked in LPA' );
+t_ok( (bool) preg_match( '/id="sqf-expected_ctc"[^>]*inputmode="decimal"|inputmode="decimal"[^>]*id="sqf-expected_ctc"/', $r['body'] ), 'CTC opens the number keypad with a decimal point' );
+t_ok( (bool) preg_match( '/<label for="sqf-current_ctc">[^<]*<span class="sqf-req" data-req="employed">\(optional\)/', $r['body'] ), 'current CTC starts as (optional) before any job is marked current (F2)' );
+t_ok( false !== strpos( $r['body'], 'and the main subjects' ), 'qualification instructions say subjects are needed (F1)' );
+$bad_ctc = submit( fake_application( array( 'expected_ctc' => '6 LPA' ) ), standard_files() );
+t_eq( $bad_ctc['status'], 200, '"6 LPA" re-shows the form with an error' );
+t_ok( false !== strpos( $bad_ctc['body'], 'as a number in lakhs per year' ), 'the error explains the LPA format' );
+t_ok( (bool) preg_match( '/<label for="sqf-current_ctc">[^<]*<span class="sqf-req" data-req="employed">\(required\)/', $bad_ctc['body'] ), 'current CTC shows (required) when a job is marked current (F2)' );
+
+// =============================================================================
 t_section( 'Valid submission' );
 $before = count( submissions() );
 $valid  = submit( fake_application(), standard_files() );
@@ -147,7 +159,7 @@ t_ok( false !== strpos( $confirm['body'], 'TGT Mathematics (SAMPLE)' ), 'confirm
 t_ok( ! preg_match( '/Testkumari|example\.test|98765|1994/', $confirm['body'] ), 'confirmation does not repeat personal details' );
 t_ok( (bool) preg_match( '/at [0-9]{2}:[0-9]{2} IST/', $confirm['body'] ), 'confirmation shows the time in IST' );
 $again = follow( $valid );
-t_ok( null === reference_in( $again['body'] ) && false !== strpos( $again['body'], 'has been submitted' ), 'confirmation is shown once; refresh shows a generic message' );
+t_eq( reference_in( $again['body'] ?? '' ), $reference, 'refreshing the confirmation shows the same reference (kept 30 minutes)' );
 t_eq( count( submissions() ), $before + 1, 'exactly one outbox entry created' );
 
 $dirs   = submissions();

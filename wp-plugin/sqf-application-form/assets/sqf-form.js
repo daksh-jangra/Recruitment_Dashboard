@@ -11,6 +11,17 @@
 	var summary = document.getElementById('sqf-error-summary');
 	if (summary) {
 		summary.focus();
+		// A plain #link scrolls the input to the top edge, hiding its label and
+		// error message. Scroll the whole field into view, then focus the input.
+		summary.addEventListener('click', function (e) {
+			var link = e.target.closest('a[href^="#"]');
+			var target = link && document.getElementById(link.getAttribute('href').slice(1));
+			if (!target) { return; }
+			e.preventDefault();
+			var box = target.closest('.sqf-field') || target.closest('fieldset') || target;
+			box.scrollIntoView({ block: 'start' });
+			target.focus({ preventScroll: true });
+		});
 	}
 	if (!form) {
 		return;
@@ -109,8 +120,20 @@
 	});
 	form.addEventListener('change', function (e) {
 		if (e.target.closest('[data-sqf-exp]')) { updateTotals(); }
+		if (e.target.id === 'sqf-fresher' || /\[current\]$/.test(e.target.name || '')) { applyEmployed(); }
 	});
 	updateTotals();
+
+	// --- Current CTC and notice period: required only while working ---------
+	function applyEmployed() {
+		var fresher = document.getElementById('sqf-fresher');
+		var employed = !(fresher && fresher.checked) &&
+			form.querySelector('[data-sqf-exp] [name$="[current]"]:checked') !== null;
+		form.querySelectorAll('.sqf-req[data-req="employed"]').forEach(function (marker) {
+			marker.textContent = employed ? reqText.required : reqText.optional;
+		});
+	}
+	applyEmployed();
 
 	// --- File pre-checks (the server checks again) -------------------------
 	form.querySelectorAll('input[type="file"][data-max-bytes]').forEach(function (input) {

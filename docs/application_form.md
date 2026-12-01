@@ -169,8 +169,11 @@ and E. Whether to keep the rest is **[Decide]** Q5. If kept:
 
 | Field | Required | Rules |
 |---|---|---|
-| Current CTC (₹ per annum) | Only if currently employed | Whole number 0–10,00,00,000. |
-| Expected CTC (₹ per annum) | Yes | Same range. |
+| Current CTC (LPA — lakh rupees per annum) | Only if currently employed | Number only, 0–1000, up to 2 decimal places (for example 6 or 6.5). Units such as "LPA", "lakh" or "₹" are not typed; the label shows the unit. Phones show the number keypad with a decimal point. Stored as a number in LPA. |
+| Expected CTC (LPA) | Yes | Same rules. |
+
+*CTC unit decided 2026-12-01 (from checkpoint 4 finding F12): ask in LPA,
+value numeric. Replaces the earlier whole-rupees rule.*
 | Notice period | Only if currently employed | Drop-down: Immediate, 15 days, 30 days, 60 days, 90 days, More than 90 days. |
 
 ## 9. Section G — Documents
@@ -445,12 +448,17 @@ refresh does not resubmit):
 >
 > Our HR team will review your application. If you are shortlisted, we will
 > contact you using the email address or mobile number you provided.
+>
+> Note down the reference number or take a screenshot now. This page can
+> only be reopened for 30 minutes.
 
 The page does not repeat the applicant's name, email, mobile, date of birth,
-or documents. The confirmation URL carries an unguessable one-time token, not
-the reference number or any personal data, and the page shows the
-confirmation only once per browser session; afterwards it shows a generic
-"Your application has been submitted" message.
+or documents. The confirmation URL carries an unguessable random token, not
+the reference number or any personal data. Refreshing or reopening the page
+shows the same confirmation for 30 minutes (changed 2026-12-01 from "shown
+once", checkpoint 4 finding F3, so a refresh does not lose the reference);
+after that it shows "This confirmation page has expired" and tells the
+applicant to contact HR with their name and position.
 
 Whether to also send a confirmation email containing only the reference
 number is **[Decide]** Q17 (`docs/design.md` currently sends it only after

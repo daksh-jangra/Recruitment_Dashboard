@@ -54,6 +54,20 @@
 	font-size: 1.3rem;
 	padding: 0 8px 0 0;
 }
+/* Room above a field reached from the error summary (and for a fixed theme
+   header — TODO(verify) the gap with Divi's header). */
+.sqf-apply .sqf-field,
+.sqf-apply fieldset { scroll-margin-top: 96px; }
+
+/* Section headings look exactly like the legend they sit in. */
+.sqf-apply .sqf-section > legend > .sqf-section-title {
+	font: inherit;
+	color: inherit;
+	letter-spacing: inherit;
+	text-transform: none;
+	margin: 0;
+	padding: 0;
+}
 
 .sqf-apply .sqf-row {
 	border: 1px solid #cfcfcf;
