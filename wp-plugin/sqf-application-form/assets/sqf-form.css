@@ -163,6 +163,11 @@
 	border: 2px dashed var(--sqf-border); background: #fff; touch-action: none;
 }
 .sqf-apply .sqf-sig-buttons { margin: 8px 0 12px; }
+/* Taller signing area on phones; the script matches the canvas pixels so the
+   signature is not squashed. */
+@media (max-width: 599px) {
+	.sqf-apply .sqf-sig-canvas { aspect-ratio: 2 / 1; }
+}
 
 /* Buttons. */
 .sqf-apply .sqf-submit,
@@ -180,7 +185,7 @@
 .sqf-apply .sqf-actions { margin: 24px 0; }
 
 .sqf-apply .sqf-confirmation { border-left: 6px solid #1b7f3b; padding: 16px 20px; background: var(--sqf-panel); }
-.sqf-apply .sqf-reference strong { font-size: 1.25em; letter-spacing: .04em; }
+.sqf-apply .sqf-reference strong { font-size: 1.25em; letter-spacing: .04em; white-space: nowrap; }
 
 /* Screen-reader-only text and the honeypot. */
 .sqf-apply .sqf-sr,

@@ -132,11 +132,11 @@ final class SQF_Uploads {
 	private function check_file( array $file, $label, $id, array $allowed_types ) {
 		$error = (int) $file['error'];
 		if ( UPLOAD_ERR_INI_SIZE === $error || UPLOAD_ERR_FORM_SIZE === $error ) {
-			$this->error( $id, "{$label} is larger than 5 MB. Upload a smaller file." );
+			$this->error( $id, "The file for {$label} is larger than 5 MB. Upload a smaller file." );
 			return null;
 		}
 		if ( UPLOAD_ERR_PARTIAL === $error ) {
-			$this->error( $id, "{$label} is empty or could not be read. Upload it again." );
+			$this->error( $id, "The file for {$label} is empty or could not be read. Upload it again." );
 			return null;
 		}
 		if ( UPLOAD_ERR_OK !== $error ) {
@@ -146,7 +146,7 @@ final class SQF_Uploads {
 
 		$path = (string) $file['tmp_name'];
 		if ( $this->require_uploaded && ! is_uploaded_file( $path ) ) {
-			$this->error( $id, "{$label} is empty or could not be read. Upload it again." );
+			$this->error( $id, "The file for {$label} is empty or could not be read. Upload it again." );
 			return null;
 		}
 		return $this->check_content( $path, (string) $file['name'], $label, $id, $allowed_types );
@@ -161,11 +161,11 @@ final class SQF_Uploads {
 		clearstatcache( true, $path );
 		$size = is_file( $path ) ? (int) filesize( $path ) : 0;
 		if ( $size <= 0 ) {
-			$this->error( $id, "{$label} is empty or could not be read. Upload it again." );
+			$this->error( $id, "The file for {$label} is empty or could not be read. Upload it again." );
 			return null;
 		}
 		if ( $size > SQF_Config::MAX_FILE_BYTES ) {
-			$this->error( $id, "{$label} is larger than 5 MB. Upload a smaller file." );
+			$this->error( $id, "The file for {$label} is larger than 5 MB. Upload a smaller file." );
 			return null;
 		}
 
@@ -189,7 +189,7 @@ final class SQF_Uploads {
 
 		$content = file_get_contents( $path );
 		if ( false === $content ) {
-			$this->error( $id, "{$label} is empty or could not be read. Upload it again." );
+			$this->error( $id, "The file for {$label} is empty or could not be read. Upload it again." );
 			return null;
 		}
 
@@ -199,7 +199,7 @@ final class SQF_Uploads {
 				return null;
 			}
 			if ( self::pdf_is_encrypted( $content ) ) {
-				$this->error( $id, "{$label} is password-protected. Upload a version without a password." );
+				$this->error( $id, "The file for {$label} is password-protected. Upload a version without a password." );
 				return null;
 			}
 		} else {
@@ -289,10 +289,10 @@ final class SQF_Uploads {
 	public static function type_message( $label, array $types ) {
 		$names = array_map( 'strtoupper', $types );
 		if ( 1 === count( $names ) ) {
-			return "{$label} must be a {$names[0]} file.";
+			return "The file for {$label} must be a {$names[0]} file.";
 		}
 		$last = array_pop( $names );
-		return "{$label} must be a " . implode( ', ', $names ) . " or {$last} file.";
+		return "The file for {$label} must be a " . implode( ', ', $names ) . " or {$last} file.";
 	}
 
 	/**

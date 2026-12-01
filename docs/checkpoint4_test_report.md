@@ -7,7 +7,8 @@ site was not touched. Every applicant, address, phone number and document is
 fake.
 **Status:** Tested, then fixes applied on 2026-12-01 (plugin 0.2.0): F1–F4,
 F6 and the F12 decision (CTC in LPA). F5 was withdrawn — it was caused by the
-test script, not the form (see 5.1). F7–F11 and F13 are still open.
+test script, not the form (see 5.1). Polish items F7–F11 and F13 fixed in
+plugin 0.2.1 (section 9). No findings are open.
 
 ## 1. Summary
 
@@ -27,7 +28,7 @@ test script, not the form (see 5.1). F7–F11 and F13 are still open.
 **Verdict:** the form works and is safe to keep building on. Nothing found
 breaks security or loses an application. Five usability and accessibility
 issues were found and **fixed** (section 5.1); a sixth (F5) was a test
-mistake and is withdrawn. Six small polish items remain (section 5.2).
+mistake and is withdrawn. The six polish items were fixed too (section 5.2).
 
 ## 2. How the tests were run
 
@@ -129,17 +130,17 @@ browser with real clicks (section 8).
 | F5 | ~~Two error styles: browser pop-ups and the server summary.~~ | — | **Withdrawn — not a real problem.** The form already has `novalidate`. A line in the test script (`noValidate = false`) switched it off, and a `checkValidity()` call was misread as the browser blocking. A real click on Submit goes straight to the server summary. |
 | F6 | Section titles (Position, Personal details, Address, …) look like headings but are not marked as headings. Screen-reader users jumping by heading find only 2 on the page. | Screen-reader users | **Fixed.** Each section title is now an `<h2>` inside its `<legend>`, styled to look the same; screen readers find 9 headings. |
 
-### 5.2 Polish
+### 5.2 Polish — done in 0.2.1
 
-| ID | Problem | Proposed fix |
+| ID | Problem | Fix |
 | --- | --- | --- |
-| F7 | An **empty** name or date of birth gets a format message ("Enter your full name using letters, spaces…"). | Use "Enter your full name." / "Enter your date of birth." when empty. |
-| F8 | "Enter the subjects for B.Ed.." (double full stop); "certificates **is** password-protected". | Fix wording. |
-| F9 | The reference number wraps at its hyphen on phones (`SQF-261201-` / `CXMSHF`). | Keep it on one line. |
-| F10 | The browser tab title stays "Apply – …" on the error and confirmation pages. | Start the title with "Error: " or "Application submitted – " so screen readers announce the outcome when the page loads. |
-| F11 | Ticking "I am a fresher" leaves the experience rows open (the server rejects fresher + experience with a clear message). | Optionally collapse the rows when ticked. |
+| F7 | An **empty** name or date of birth gets a format message ("Enter your full name using letters, spaces…"). | **Fixed.** Empty fields now get "Enter your full name." / "Enter your date of birth."; a wrongly typed name still explains the allowed characters. |
+| F8 | "Enter the subjects for B.Ed.." (double full stop); "certificates **is** password-protected". | **Fixed.** Double full stops are removed wherever a label ends in "."; upload messages now read "The file for B.Ed. / CTET certificates is password-protected…". |
+| F9 | The reference number wraps at its hyphen on phones (`SQF-261201-` / `CXMSHF`). | **Fixed.** The reference never breaks across lines. |
+| F10 | The browser tab title stays "Apply – …" on the error and confirmation pages. | **Fixed.** Titles start with "Error: ", "Application submitted – " or "Confirmation expired – ". TODO(verify) with Divi's title handling. |
+| F11 | Ticking "I am a fresher" leaves the experience rows open (the server rejects fresher + experience with a clear message). | **Fixed.** Ticking hides and disables the experience rows; unticking brings them back with what was typed. Without the script, the server check still applies. |
 | F12 | CTC written as "6 LPA" is rejected (message is clear). | **Decided 2026-12-01:** ask in LPA with a numeric value (for example 6 or 6.5). **Done in 0.2.0:** the form asks in LPA and stores a number; "6 LPA" now gets "Enter your expected CTC as a number in lakhs per year, for example 6.5. Do not type LPA, lakh or ₹." |
-| F13 | The signature pad on a 375 px phone is 281 × 94 px. Usable, but small. | Optionally make it taller on narrow screens. |
+| F13 | The signature pad on a 375 px phone is 281 × 94 px. Usable, but small. | **Fixed.** On screens under 600 px the box is 2:1 (277 × 137 px on a 375 px phone) and the drawing surface is resized to match, so the stored signature is not squashed. |
 
 ### 5.3 Checked and fine
 
@@ -219,3 +220,24 @@ browser with real clicks (section 8).
 (`current_ctc`, `expected_ctc`) to LPA (`current_ctc_lpa`,
 `expected_ctc_lpa`). Old local test submissions were cleared by the test
 run; nothing real is affected.
+
+## 9. Polish fixes (plugin 0.2.1)
+
+| Change | Files |
+| --- | --- |
+| F7 plain messages for empty name and date of birth | validator |
+| F8 no double full stop; upload messages start "The file for …" | validator, uploads |
+| F9 reference on one line | styles |
+| F10 outcome in the page title (`document_title_parts` filter, present in WordPress 6.8.5 core) | form |
+| F11 experience rows hidden for freshers | script |
+| F13 taller signature box on phones, canvas pixels matched | styles, script |
+| Version 0.2.0 → 0.2.1 | plugin file |
+| Tests: +4 unit (messages), +4 HTTP (page titles, expired link) | tests |
+
+**Rechecked:** `sh wp-plugin/tests/run.sh` — 184 / 184 unit, 102 / 102 HTTP,
+container log clean. In the browser at 375 px: fresher hides and restores
+the experience rows; a new Swimming Coach fresher signed by drag on the
+taller box and was accepted as `SQF-261201-Z9J6JJ`; stored with no
+experience rows, `expected_ctc_lpa` 3.25 and a 600 × 297 signature; the
+title read "Application submitted – …" and the reference stayed on one line.
+On desktop the signature box is unchanged (3:1).

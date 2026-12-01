@@ -144,6 +144,10 @@ $bad_ctc = submit( fake_application( array( 'expected_ctc' => '6 LPA' ) ), stand
 t_eq( $bad_ctc['status'], 200, '"6 LPA" re-shows the form with an error' );
 t_ok( false !== strpos( $bad_ctc['body'], 'as a number in lakhs per year' ), 'the error explains the LPA format' );
 t_ok( (bool) preg_match( '/<label for="sqf-current_ctc">[^<]*<span class="sqf-req" data-req="employed">\(required\)/', $bad_ctc['body'] ), 'current CTC shows (required) when a job is marked current (F2)' );
+t_ok( (bool) preg_match( '/<title>Error: /', $bad_ctc['body'] ), 'page title starts with "Error:" when there are errors (F10)' );
+t_ok( ! preg_match( '/<title>(Error|Application submitted)/', $r['body'] ), 'plain form page title is unchanged (F10)' );
+$expired = http( 'GET', $page_url . ( false === strpos( $page_url, '?' ) ? '?' : '&' ) . 'sqf_done=' . str_repeat( 'ab', 16 ) );
+t_ok( (bool) preg_match( '/<title>Confirmation expired – /', $expired['body'] ) && false !== strpos( $expired['body'], 'confirmation page has expired' ), 'unknown confirmation link says it has expired (title and page)' );
 
 // =============================================================================
 t_section( 'Valid submission' );
@@ -160,6 +164,7 @@ t_ok( ! preg_match( '/Testkumari|example\.test|98765|1994/', $confirm['body'] ),
 t_ok( (bool) preg_match( '/at [0-9]{2}:[0-9]{2} IST/', $confirm['body'] ), 'confirmation shows the time in IST' );
 $again = follow( $valid );
 t_eq( reference_in( $again['body'] ?? '' ), $reference, 'refreshing the confirmation shows the same reference (kept 30 minutes)' );
+t_ok( (bool) preg_match( '/<title>Application submitted – /', $confirm['body'] ), 'confirmation page title starts with "Application submitted" (F10)' );
 t_eq( count( submissions() ), $before + 1, 'exactly one outbox entry created' );
 
 $dirs   = submissions();
@@ -228,9 +233,9 @@ expect_rejected( 'closed position', $r, 'Select the position' );
 
 $files           = standard_files();
 $files['doc_cv'] = array( fixture_write( 'evil.pdf', "<html><body><script>alert(1)</script></body></html>" ), 'cv.pdf' );
-expect_rejected( 'HTML disguised as PDF', submit( fake_application(), $files ), 'CV / résumé must be a PDF file' );
+expect_rejected( 'HTML disguised as PDF', submit( fake_application(), $files ), 'The file for CV / résumé must be a PDF file' );
 $files['doc_cv'] = array( fixture_write( 'shell.pdf', fake_pdf() ), 'shell.php' );
-expect_rejected( '.php upload', submit( fake_application(), $files ), 'CV / résumé must be a PDF file' );
+expect_rejected( '.php upload', submit( fake_application(), $files ), 'The file for CV / résumé must be a PDF file' );
 $files['doc_cv'] = array( fixture_write( 'big.pdf', fake_pdf_of_size( 5000001 ) ), 'cv.pdf' );
 expect_rejected( 'file over 5 MB', submit( fake_application(), $files ), 'larger than 5 MB' );
 $files['doc_cv'] = array( fixture_write( 'enc.pdf', fake_pdf( 0, true ) ), 'cv.pdf' );

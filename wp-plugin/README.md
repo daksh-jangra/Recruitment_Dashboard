@@ -85,8 +85,8 @@ WordPress environment type is `local`. It runs:
 
 | Suite | What it covers |
 |---|---|
-| `tests/unit.php` (180 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
-| `tests/http.php` (98 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
+| `tests/unit.php` (184 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
+| `tests/http.php` (102 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
 | Container log check | No fake applicant data in the Apache/PHP container log |
 
 Also run `local-wp/verify.sh` for the environment checks.
