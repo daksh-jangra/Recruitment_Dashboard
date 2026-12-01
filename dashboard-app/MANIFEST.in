@@ -1,0 +1,1 @@
+recursive-include recruitment_dashboard *.json *.md *.txt *.py
