@@ -41,7 +41,7 @@ function t_finish() {
 /** A complete, valid fake application for an academic post. */
 function fake_application( array $overrides = array() ) {
 	$base = array(
-		'job'                => 'tgt-mathematics',
+		'job'                => 'tgt-math',
 		'full_name'          => 'Asha Testkumari',
 		'dob'                => '1994-05-17',
 		'parent_name'        => 'Ravi Testkumar',

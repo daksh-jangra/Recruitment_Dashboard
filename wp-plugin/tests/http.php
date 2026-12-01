@@ -134,6 +134,15 @@ $second = load_form();
 t_ok( $second['token'] !== $form['token'], 'each page load gets a different token' );
 
 // =============================================================================
+t_section( 'Form page: positions' );
+t_eq( preg_match_all( '/<option value="[a-z0-9-]+" data-category=/', $r['body'] ), 64, 'drop-down offers the 64 live posts' );
+t_eq( preg_match_all( '/<optgroup label="(Academics|Sports|Operations|Technology)">/', $r['body'] ), 4, 'posts are grouped under 4 headings' );
+preg_match( '#<select id="sqf-job".*?</select>#s', $r['body'], $job_select );
+t_ok( isset( $job_select[0] ) && false === stripos( $job_select[0], 'SAMPLE' ), 'no SAMPLE posts in the drop-down' );
+$pre = http( 'GET', $page_url . '&job=assistant-coach-boxing' );
+t_ok( (bool) preg_match( '/<option value="assistant-coach-boxing"[^>]* selected>/', $pre['body'] ), 'an Apply link with ?job= preselects the post' );
+t_ok( false !== strpos( $pre['body'], 'Age limit for this post: 18 to 39 years.' ), 'the age limit is shown for a preselected post' );
+
 t_section( 'Form page: labels and headings (checkpoint 4 fixes)' );
 t_ok( preg_match_all( '#<legend><h2 class="sqf-section-title">#', $r['body'] ) >= 8, 'every form section title is a real heading (F6)' );
 t_ok( false !== strpos( $r['body'], 'Current CTC (LPA)' ) && false !== strpos( $r['body'], 'Expected CTC (LPA)' ), 'CTC is asked in LPA' );
@@ -159,7 +168,7 @@ t_ok( $valid['location'] && ! preg_match( '/SQF-|example\.test|Asha/i', $valid['
 $confirm   = follow( $valid );
 $reference = reference_in( $confirm['body'] ?? '' );
 t_ok( (bool) $reference, 'confirmation page shows a reference number' );
-t_ok( false !== strpos( $confirm['body'], 'TGT Mathematics (SAMPLE)' ), 'confirmation names the position' );
+t_ok( false !== strpos( $confirm['body'], 'TGT (Math)' ), 'confirmation names the position' );
 t_ok( ! preg_match( '/Testkumari|example\.test|98765|1994/', $confirm['body'] ), 'confirmation does not repeat personal details' );
 t_ok( (bool) preg_match( '/at [0-9]{2}:[0-9]{2} IST/', $confirm['body'] ), 'confirmation shows the time in IST' );
 $again = follow( $valid );
@@ -228,8 +237,8 @@ expect_rejected( 'tampered token', $r, 'This form has expired' );
 $r = submit( fake_application(), standard_files(), 'not-a-token' );
 expect_rejected( 'garbage token', $r, 'This form has expired' );
 
-$r = submit( fake_application( array( 'job' => 'closed-sample' ) ), standard_files() );
-expect_rejected( 'closed position', $r, 'Select the position' );
+$r = submit( fake_application( array( 'job' => 'closed-test' ) ), standard_files() );
+expect_rejected( 'position not offered', $r, 'Select the position' );
 
 $files           = standard_files();
 $files['doc_cv'] = array( fixture_write( 'evil.pdf', "<html><body><script>alert(1)</script></body></html>" ), 'cv.pdf' );
@@ -262,7 +271,7 @@ t_eq( count( submissions() ), $count, 'honeypot submission is not stored' );
 
 // =============================================================================
 t_section( 'Teaching sections for a non-teaching post' );
-$sports = fake_application( array( 'job' => 'football-coach', 'email' => 'coach@example.test', 'email_confirm' => 'coach@example.test' ) );
+$sports = fake_application( array( 'job' => 'coach-badminton', 'email' => 'coach@example.test', 'email_confirm' => 'coach@example.test' ) );
 $files  = standard_files( false );
 $files['doc_bedctet_1'] = array( fixture_write( 'bed2.pdf', fake_pdf() ), 'bed.pdf' );
 $r      = submit( $sports, $files );

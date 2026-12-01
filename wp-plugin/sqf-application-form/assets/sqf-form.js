@@ -67,6 +67,14 @@
 				}
 			});
 		}
+		// Age limit hint for posts with their own range.
+		var ageHint = form.querySelector('[data-sqf-age-hint]');
+		if (ageHint) {
+			var age = hasJob ? (option.getAttribute('data-age') || '').split('-') : [];
+			ageHint.textContent = age.length === 2
+				? 'Age limit for this post: ' + age[0] + ' to ' + age[1] + ' years.'
+				: '';
+		}
 		if (isChange) {
 			announce(hideTeaching ? 'B.Ed. and CTET sections hidden for this position.' : 'B.Ed. and CTET sections shown for this position.');
 		}
