@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "recruitment_dashboard"
+version = "0.1.0"
+description = "Recruitment application review extension for Frappe HRMS"
+requires-python = ">=3.10"
+dependencies = ["python-magic>=0.4.27,<0.5"]
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<16.0.0"

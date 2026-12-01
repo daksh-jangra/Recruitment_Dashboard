@@ -1,0 +1,75 @@
+# Local WordPress matching the live seqfast.com stack. Fake data only.
+# Configuration comes from local-wp/.env (create it with ./init-env.sh).
+name: sqf-local-wp
+
+services:
+  db:
+    # TODO(verify): the live database server and version were not checked.
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:?set in .env}
+      MARIADB_USER: ${DB_USER:?set in .env}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?set in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set in .env}
+    volumes:
+      - db_data:/var/lib/mysql
+    # No ports published: the database is reachable only on the private
+    # Compose network.
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  wordpress:
+    build: .
+    image: sqf-local-wordpress:6.8.5-php8.0.15
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Bound to loopback only, so the site is not reachable from the network.
+    ports:
+      - "127.0.0.1:${WP_HTTP_PORT:-8080}:80"
+    environment:
+      DB_NAME: ${DB_NAME:?set in .env}
+      DB_USER: ${DB_USER:?set in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?set in .env}
+      WP_HOME: ${WP_HOME:?set in .env}
+      WP_AUTH_KEY: ${WP_AUTH_KEY:?set in .env}
+      WP_SECURE_AUTH_KEY: ${WP_SECURE_AUTH_KEY:?set in .env}
+      WP_LOGGED_IN_KEY: ${WP_LOGGED_IN_KEY:?set in .env}
+      WP_NONCE_KEY: ${WP_NONCE_KEY:?set in .env}
+      WP_AUTH_SALT: ${WP_AUTH_SALT:?set in .env}
+      WP_SECURE_AUTH_SALT: ${WP_SECURE_AUTH_SALT:?set in .env}
+      WP_LOGGED_IN_SALT: ${WP_LOGGED_IN_SALT:?set in .env}
+      WP_NONCE_SALT: ${WP_NONCE_SALT:?set in .env}
+      WP_SITE_TITLE: ${WP_SITE_TITLE:-Sequoia Fitness (LOCAL)}
+      WP_ADMIN_USER: ${WP_ADMIN_USER:?set in .env}
+      WP_ADMIN_PASSWORD: ${WP_ADMIN_PASSWORD:?set in .env}
+      WP_ADMIN_EMAIL: ${WP_ADMIN_EMAIL:?set in .env}
+      PHP_UPLOAD_MAX_FILESIZE: ${PHP_UPLOAD_MAX_FILESIZE:-12M}
+      PHP_POST_MAX_SIZE: ${PHP_POST_MAX_SIZE:-25M}
+      PHP_MAX_FILE_UPLOADS: ${PHP_MAX_FILE_UPLOADS:-20}
+      PHP_MEMORY_LIMIT: ${PHP_MEMORY_LIMIT:-128M}
+      PHP_MAX_EXECUTION_TIME: ${PHP_MAX_EXECUTION_TIME:-180}
+    volumes:
+      # The plugin under development, mounted read-only.
+      - ../wp-plugin/sqf-application-form:/var/www/html/wp-content/plugins/sqf-application-form:ro
+      # Tests live outside the web root so they are never reachable over HTTP.
+      - ../wp-plugin/tests:/opt/sqf-tests:ro
+      - wp_uploads:/var/www/html/wp-content/uploads
+      - outbox:/var/sqf-outbox
+      - wp_logs:/var/log/wordpress
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/readme.html"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db_data:
+  wp_uploads:
+  outbox:
+  wp_logs:

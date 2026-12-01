@@ -1,0 +1,54 @@
+{
+  "doctype": "DocType",
+  "name": "Applicant Experience",
+  "module": "Recruitment Dashboard",
+  "istable": 1,
+  "autoname": "hash",
+  "field_order": [
+    "designation",
+    "organization",
+    "post_held",
+    "from_date",
+    "to_date",
+    "total"
+  ],
+  "fields": [
+    {
+      "fieldname": "designation",
+      "fieldtype": "Data",
+      "label": "Designation",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "organization",
+      "fieldtype": "Data",
+      "label": "Organization",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "post_held",
+      "fieldtype": "Data",
+      "label": "Post Held",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "from_date",
+      "fieldtype": "Date",
+      "label": "From"
+    },
+    {
+      "fieldname": "to_date",
+      "fieldtype": "Date",
+      "label": "To"
+    },
+    {
+      "fieldname": "total",
+      "fieldtype": "Data",
+      "label": "Total Experience"
+    }
+  ],
+  "permissions": [],
+  "actions": [],
+  "links": [],
+  "states": []
+}

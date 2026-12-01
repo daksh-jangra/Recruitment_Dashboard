@@ -1,0 +1,51 @@
+{
+  "doctype": "DocType",
+  "name": "Applicant Qualification",
+  "module": "Recruitment Dashboard",
+  "istable": 1,
+  "autoname": "hash",
+  "field_order": [
+    "qualification",
+    "board_institute_university",
+    "passing_year",
+    "percentage_grade",
+    "subjects"
+  ],
+  "fields": [
+    {
+      "fieldname": "qualification",
+      "fieldtype": "Data",
+      "label": "Qualification",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "board_institute_university",
+      "fieldtype": "Data",
+      "label": "Board / Institute / University",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "passing_year",
+      "fieldtype": "Int",
+      "label": "Passing Year",
+      "non_negative": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "percentage_grade",
+      "fieldtype": "Data",
+      "label": "Percentage / Grade",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "subjects",
+      "fieldtype": "Small Text",
+      "label": "Subjects"
+    }
+  ],
+  "permissions": [],
+  "actions": [],
+  "links": [],
+  "states": []
+}

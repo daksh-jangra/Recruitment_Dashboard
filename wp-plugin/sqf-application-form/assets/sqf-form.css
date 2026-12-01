@@ -1,0 +1,181 @@
+/*
+ * Sequoia Application Form. Every rule is scoped under .sqf-apply so the
+ * plugin cannot restyle the rest of the site. Fonts and text colour are
+ * inherited from the theme (Divi: Open Sans body, Montserrat headings).
+ * Colours from spec section 13.1.
+ */
+.sqf-apply {
+	--sqf-text: #000000;
+	--sqf-muted: #4e4e4e;
+	--sqf-border: #6b6b6b;
+	--sqf-brand: #e02b20;
+	--sqf-brand-dark: #c30800;
+	--sqf-focus: #c30800;
+	--sqf-error: #c30800;
+	--sqf-panel: #f6f6f6;
+	--sqf-radius: 3px;
+	color: var(--sqf-text);
+	font-size: 16px;
+	line-height: 1.5;
+	max-width: 760px;
+}
+
+.sqf-apply *,
+.sqf-apply *::before,
+.sqf-apply *::after { box-sizing: border-box; }
+
+/* The hidden attribute must win over display rules below and in the theme. */
+.sqf-apply [hidden] { display: none !important; }
+
+.sqf-apply h2 { font-size: 1.5rem; margin: 0 0 .5em; padding: 0; }
+.sqf-apply h3 { font-size: 1.15rem; margin: 0 0 .4em; padding: 0; }
+.sqf-apply p,
+.sqf-apply ul { margin: 0 0 .75em; padding-bottom: 0; }
+.sqf-apply ul { padding-left: 1.25em; list-style: disc; }
+
+.sqf-apply .sqf-intro,
+.sqf-apply .sqf-declaration,
+.sqf-apply .sqf-privacy {
+	background: var(--sqf-panel);
+	border-left: 4px solid var(--sqf-brand);
+	padding: 16px;
+	margin: 0 0 24px;
+}
+
+.sqf-apply .sqf-section {
+	border: 0;
+	border-top: 2px solid #000;
+	margin: 0 0 32px;
+	padding: 16px 0 0;
+	min-width: 0;
+}
+.sqf-apply .sqf-section > legend {
+	font-weight: 700;
+	font-size: 1.3rem;
+	padding: 0 8px 0 0;
+}
+
+.sqf-apply .sqf-row {
+	border: 1px solid #cfcfcf;
+	border-radius: var(--sqf-radius);
+	margin: 0 0 16px;
+	padding: 12px 16px 4px;
+	min-width: 0;
+}
+.sqf-apply .sqf-row > legend { font-weight: 700; padding: 0 6px; }
+
+.sqf-apply .sqf-grid { display: grid; grid-template-columns: 1fr; gap: 0 16px; }
+@media (min-width: 700px) {
+	.sqf-apply .sqf-grid { grid-template-columns: 1fr 1fr; }
+	.sqf-apply .sqf-grid .sqf-wide { grid-column: 1 / -1; }
+}
+
+.sqf-apply .sqf-field { margin: 0 0 16px; }
+.sqf-apply label { display: block; font-weight: 600; margin: 0 0 4px; }
+.sqf-apply .sqf-req { font-weight: 400; color: var(--sqf-muted); }
+.sqf-apply .sqf-hint { color: var(--sqf-muted); font-size: .95em; margin: 0 0 6px; }
+.sqf-apply .sqf-teaching-note { font-weight: 400; font-size: .9em; color: var(--sqf-muted); }
+.sqf-js .sqf-apply .sqf-teaching-note { display: none; }
+
+/* Inputs: at least 16px text (no iOS zoom) and 44px touch targets. */
+.sqf-apply input[type="text"],
+.sqf-apply input[type="email"],
+.sqf-apply input[type="tel"],
+.sqf-apply input[type="date"],
+.sqf-apply input[type="month"],
+.sqf-apply select,
+.sqf-apply textarea {
+	width: 100%;
+	min-height: 44px;
+	font: inherit;
+	font-size: 16px;
+	color: var(--sqf-text);
+	background: #fff;
+	border: 1px solid var(--sqf-border);
+	border-radius: var(--sqf-radius);
+	padding: 8px 10px;
+}
+.sqf-apply input.sqf-short { max-width: 14em; }
+.sqf-apply input[type="file"] { font-size: 16px; min-height: 44px; max-width: 100%; }
+
+.sqf-apply .sqf-check { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.sqf-apply .sqf-check .sqf-error { flex-basis: 100%; }
+.sqf-apply .sqf-check input { width: 24px; height: 24px; margin: 2px 0 0; flex: none; }
+.sqf-apply .sqf-check label { font-weight: 400; margin: 0; flex: 1; min-width: 0; }
+
+/* Visible focus on every control; theme styles must not remove it. */
+.sqf-apply a:focus,
+.sqf-apply input:focus,
+.sqf-apply select:focus,
+.sqf-apply textarea:focus,
+.sqf-apply button:focus,
+.sqf-apply summary:focus,
+.sqf-apply canvas:focus,
+.sqf-apply [tabindex="-1"]:focus {
+	outline: 3px solid var(--sqf-focus) !important;
+	outline-offset: 2px;
+}
+
+/* Errors: icon + text + thicker border, never colour alone. */
+.sqf-apply .sqf-error { color: var(--sqf-error); font-weight: 600; margin: 0 0 6px; }
+.sqf-apply .sqf-error-icon {
+	display: inline-block; width: 1.3em; height: 1.3em; line-height: 1.3em;
+	text-align: center; border-radius: 50%; background: var(--sqf-error); color: #fff; font-weight: 700;
+}
+.sqf-apply .sqf-has-error > input,
+.sqf-apply .sqf-has-error > select,
+.sqf-apply .sqf-has-error > textarea { border: 2px solid var(--sqf-error); }
+.sqf-apply .sqf-has-error { border-left: 4px solid var(--sqf-error); padding-left: 10px; }
+
+.sqf-apply .sqf-error-summary {
+	border: 3px solid var(--sqf-error);
+	padding: 16px;
+	margin: 0 0 24px;
+}
+.sqf-apply .sqf-error-summary a { color: var(--sqf-error); font-weight: 600; text-decoration: underline; }
+
+.sqf-apply details.sqf-more { margin: 0 0 16px; }
+.sqf-apply details.sqf-more > summary {
+	cursor: pointer; font-weight: 600; color: var(--sqf-brand-dark);
+	min-height: 44px; display: flex; align-items: center;
+}
+
+.sqf-apply .sqf-version { font-size: .85em; color: var(--sqf-muted); }
+.sqf-apply .sqf-total,
+.sqf-apply .sqf-row-total { font-weight: 600; }
+
+.sqf-apply .sqf-sig-canvas {
+	display: block; width: 100%; max-width: 600px; height: auto; aspect-ratio: 3 / 1;
+	border: 2px dashed var(--sqf-border); background: #fff; touch-action: none;
+}
+.sqf-apply .sqf-sig-buttons { margin: 8px 0 12px; }
+
+/* Buttons. */
+.sqf-apply .sqf-submit,
+.sqf-apply .sqf-secondary {
+	font: inherit; font-weight: 700; min-height: 44px; padding: 10px 24px;
+	border-radius: var(--sqf-radius); cursor: pointer;
+}
+.sqf-apply .sqf-submit { background: var(--sqf-brand); color: #fff; border: 2px solid var(--sqf-brand); font-size: 18px; }
+.sqf-apply .sqf-submit:hover { background: var(--sqf-brand-dark); border-color: var(--sqf-brand-dark); }
+.sqf-apply .sqf-secondary { background: #fff; color: #000; border: 2px solid #000; }
+.sqf-apply .sqf-link {
+	background: none; border: 0; padding: 10px 0; min-height: 44px; font: inherit;
+	color: var(--sqf-brand-dark); text-decoration: underline; cursor: pointer;
+}
+.sqf-apply .sqf-actions { margin: 24px 0; }
+
+.sqf-apply .sqf-confirmation { border-left: 6px solid #1b7f3b; padding: 16px 20px; background: var(--sqf-panel); }
+.sqf-apply .sqf-reference strong { font-size: 1.25em; letter-spacing: .04em; }
+
+/* Screen-reader-only text and the honeypot. */
+.sqf-apply .sqf-sr,
+.sqf-apply .sqf-live,
+.sqf-apply .sqf-hp {
+	position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+	overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sqf-apply * { transition: none !important; animation: none !important; }
+}
