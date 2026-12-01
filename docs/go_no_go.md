@@ -23,6 +23,7 @@ substitute for the dashboard server's OS.
 | Real cron | The temporary challenge from `ops/wp_connectivity_test.php` executes through the host's real scheduler and reports PASS. Remove the temporary cron line afterward. | If cron is unavailable, document it and redesign only features that require scheduled work. Application submissions are request-driven; cron failure alone does not require FastAPI. |
 | Firewall | Provider and host firewalls expose only SSH (restricted where possible), HTTP 80, and HTTPS 443. MariaDB, Redis, and internal app ports are not public. | No-go until corrected. |
 | Backups | A private off-server destination is selected; backups are encrypted and access-restricted, retained for 30 days, and a restore has been rehearsed. | No-go until corrected. The destination is currently unknown. This does not by itself require FastAPI. |
+| WordPress PHP upload limits | On the live host's web PHP (Apache module, not CLI): `post_max_size` ≥ 25M, `upload_max_filesize` ≥ 5M, `max_file_uploads` ≥ 11. On 2026-12-01 `post_max_size` was 12M. The server administrator makes this change; this project does not change the live server. | No-go for the application form until corrected; full 20 MB applications would be discarded. |
 
 ## Application and security gates
 
