@@ -53,7 +53,7 @@ final class SQF_Validator {
 		$name_msg          = 'Enter your full name using letters, spaces, full stops, apostrophes or hyphens.';
 		$data['full_name'] = $this->person_name( $post, 'full_name', 'sqf-full_name', $name_msg, 'Enter your full name.' );
 
-		$dob = $this->date_of_birth( $post );
+		$dob = $this->date_of_birth( $post, $job );
 		if ( $dob ) {
 			$data['date_of_birth'] = $dob->format( 'Y-m-d' );
 		}
@@ -137,7 +137,7 @@ final class SQF_Validator {
 	// Sections
 	// ------------------------------------------------------------------------
 
-	private function date_of_birth( array $post ) {
+	private function date_of_birth( array $post, $job = null ) {
 		$raw = $this->scalar( $post, 'dob' );
 		if ( '' === trim( $raw ) ) {
 			$this->error( 'sqf-dob', 'Enter your date of birth.' );
@@ -148,9 +148,17 @@ final class SQF_Validator {
 			$this->error( 'sqf-dob', 'Enter your date of birth as a real date, for example 15/08/1995.' );
 			return null;
 		}
+		// Age in completed years on the application date. Each post may set
+		// its own range ("Below 40" on the Careers page = at most 39).
 		$age = $date->diff( $this->today )->y;
-		if ( $age < SQF_Config::MIN_AGE || $age > SQF_Config::MAX_AGE ) {
-			$this->error( 'sqf-dob', 'You must be between 18 and 70 years old to apply.' );
+		list( $min, $max ) = is_array( $job ) ? SQF_Config::age_range( $job ) : array( SQF_Config::MIN_AGE, SQF_Config::MAX_AGE );
+		if ( $age < $min || $age > $max ) {
+			$this->error(
+				'sqf-dob',
+				is_array( $job ) && ( isset( $job['min_age'] ) || isset( $job['max_age'] ) )
+					? "This post is open to applicants aged {$min} to {$max}. Check your date of birth or choose another post."
+					: "You must be between {$min} and {$max} years old to apply."
+			);
 			return null;
 		}
 		return $date;

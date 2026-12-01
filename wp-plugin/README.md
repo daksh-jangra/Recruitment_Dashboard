@@ -14,7 +14,7 @@ Careers post, server-side validation, upload checks, and a private outbox.
 
 Add the shortcode `[sqf_application_form]` to a page. Link to it from job
 posts with `?job=<id>` to pre-select the position, for example
-`/?page_id=55452&job=tgt-mathematics`. The job list is in
+`/?page_id=55452&job=tgt-math`. The job list is in
 `includes/class-sqf-config.php` and currently holds **fake sample positions**;
 it can also be changed with the `sqf_jobs` filter.
 
@@ -85,8 +85,8 @@ WordPress environment type is `local`. It runs:
 
 | Suite | What it covers |
 |---|---|
-| `tests/unit.php` (184 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
-| `tests/http.php` (102 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
+| `tests/unit.php` (199 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
+| `tests/http.php` (107 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
 | Container log check | No fake applicant data in the Apache/PHP container log |
 
 Also run `local-wp/verify.sh` for the environment checks.
@@ -96,7 +96,9 @@ Also run `local-wp/verify.sh` for the environment checks.
 - Encrypted-PDF detection is a heuristic (`/Encrypt` in the trailer). Check
   with files from the tools applicants actually use.
 - Signature blank check needs PHP GD on the live host.
-- The positions list, declaration and privacy texts are drafts/samples.
+- The positions list (64 posts) was copied from the live Careers page on
+  2026-12-01 and still needs HR confirmation; the declaration and privacy
+  texts are drafts.
 - Not yet styled against the real Divi theme (no Divi files locally yet).
 - Rate limiting uses WordPress transients (database); with a persistent
   object cache they move to the cache. Counting is approximate under

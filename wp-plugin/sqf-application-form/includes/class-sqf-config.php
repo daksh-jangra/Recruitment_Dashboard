@@ -39,31 +39,119 @@ final class SQF_Config {
 	const TIMEZONE = 'Asia/Kolkata';
 
 	/**
-	 * Positions keyed by ID.
+	 * Positions keyed by ID, taken from the live Careers page
+	 * (https://seqfast.com/?page_id=55452) on 2026-12-01. HR still has to
+	 * confirm the list — see docs/positions_from_live_site.md.
 	 *
 	 * category: academic | sports | operations | technology
 	 * bed_ctet: hidden | optional | required
 	 * pg_required: Post graduation required (spec question 12; default false)
+	 * min_age / max_age: optional, in completed years on the application date.
+	 *   "Below 40" on the Careers page is max_age 39. Default MIN_AGE–MAX_AGE.
 	 *
 	 * @return array<string, array<string, mixed>>
 	 */
 	public static function jobs() {
-		$jobs = array(
-			'pgt-physics'       => array( 'title' => 'PGT Physics (SAMPLE)', 'category' => 'academic', 'bed_ctet' => 'required', 'pg_required' => false, 'open' => true ),
-			'tgt-mathematics'   => array( 'title' => 'TGT Mathematics (SAMPLE)', 'category' => 'academic', 'bed_ctet' => 'required', 'pg_required' => false, 'open' => true ),
-			'yoga-teacher'      => array( 'title' => 'Yoga Teacher (SAMPLE)', 'category' => 'academic', 'bed_ctet' => 'optional', 'pg_required' => false, 'open' => true ),
-			'hostel-warden'     => array( 'title' => 'Hostel Warden (SAMPLE)', 'category' => 'academic', 'bed_ctet' => 'optional', 'pg_required' => false, 'open' => true ),
-			'football-coach'    => array( 'title' => 'Football Coach (SAMPLE)', 'category' => 'sports', 'bed_ctet' => 'hidden', 'pg_required' => false, 'open' => true ),
-			'swimming-coach'    => array( 'title' => 'Swimming Coach (SAMPLE)', 'category' => 'sports', 'bed_ctet' => 'hidden', 'pg_required' => false, 'open' => true ),
-			'operations-exec'   => array( 'title' => 'Operations Executive (SAMPLE)', 'category' => 'operations', 'bed_ctet' => 'hidden', 'pg_required' => false, 'open' => true ),
-			'software-engineer' => array( 'title' => 'Software Engineer (SAMPLE)', 'category' => 'technology', 'bed_ctet' => 'hidden', 'pg_required' => false, 'open' => true ),
-			'closed-sample'     => array( 'title' => 'Closed Position (SAMPLE)', 'category' => 'sports', 'bed_ctet' => 'hidden', 'pg_required' => false, 'open' => false ),
+		$jobs = array();
+		$add  = static function ( $id, $title, $category, array $extra = array() ) use ( &$jobs ) {
+			$jobs[ $id ] = array_merge(
+				array(
+					'title'       => $title,
+					'category'    => $category,
+					'bed_ctet'    => 'hidden',
+					'pg_required' => false,
+					'open'        => true,
+				),
+				$extra
+			);
+		};
+
+		// Academics (18).
+		$teaching = array(
+			'pgt-physical-education' => 'PGT (Physical Education)',
+			'pgt-political-science'  => 'PGT (Political Science)',
+			'pgt-history'            => 'PGT (History)',
+			'pgt-commerce'           => 'PGT (Commerce / Business Studies / Accountancy)',
+			'pgt-hindi'              => 'PGT (Hindi)',
+			'pgt-english'            => 'PGT (English)',
+			'tgt-drawing'            => 'TGT (Drawing)',
+			'tgt-social-studies'     => 'TGT (Social Studies)',
+			'tgt-math'               => 'TGT (Math)',
+			'tgt-science'            => 'TGT (Science)',
+			'tgt-computer-science'   => 'TGT (Computer Science)',
+			'tgt-hindi'              => 'TGT (Hindi)',
+			'tgt-english'            => 'TGT (English)',
 		);
+		foreach ( $teaching as $id => $title ) {
+			$add( $id, $title, 'academic', array( 'bed_ctet' => 'required' ) );
+		}
+		$add( 'yoga-teacher', 'Yoga Teacher', 'academic', array( 'bed_ctet' => 'optional' ) );
+		$add( 'warden-female', 'Warden (Female)', 'academic', array( 'bed_ctet' => 'optional' ) );
+		$add( 'warden-male', 'Warden (Male)', 'academic', array( 'bed_ctet' => 'optional' ) );
+		$add( 'lab-assistant', 'Lab Assistant', 'academic', array( 'bed_ctet' => 'optional' ) );
+		$add( 'project-lead', 'Project Lead', 'academic', array( 'bed_ctet' => 'optional' ) );
+
+		// Sports (36): Head Coach below 60, Coach below 45, Assistant Coach below 40.
+		$sports = array(
+			'archery'       => 'Archery',
+			'athletics'     => 'Athletics',
+			'badminton'     => 'Badminton',
+			'boxing'        => 'Boxing',
+			'lawn-tennis'   => 'Lawn Tennis',
+			'shooting'      => 'Shooting',
+			'swimming'      => 'Swimming',
+			'table-tennis'  => 'Table Tennis',
+			'weightlifting' => 'Weightlifting',
+			'wrestling'     => 'Wrestling',
+		);
+		foreach ( $sports as $slug => $sport ) {
+			$add( 'head-coach-' . $slug, 'Head Coach – ' . $sport, 'sports', array( 'max_age' => 59 ) );
+			$add( 'coach-' . $slug, $sport . ' Coach', 'sports', array( 'max_age' => 44 ) );
+			$add( 'assistant-coach-' . $slug, $sport . ' Assistant Coach', 'sports', array( 'max_age' => 39 ) );
+		}
+		$add( 'gym-instructor', 'Gym Instructor', 'sports', array( 'max_age' => 34 ) );
+		$add( 'swimming-lifeguard', 'Swimming Lifeguard', 'sports', array( 'max_age' => 34 ) );
+		$add( 'strength-conditioning-trainer', 'Strength & Conditioning Trainer', 'sports', array( 'max_age' => 34 ) );
+		$add( 'sports-nutritionist', 'Sports Nutritionist', 'sports', array( 'max_age' => 44 ) );
+		$add( 'physiotherapist', 'Physiotherapist', 'sports', array( 'max_age' => 44 ) );
+		$add( 'multi-tasking-staff', 'Multi-Tasking Staff (Grounds Man / Support Staff)', 'sports', array( 'min_age' => 18, 'max_age' => 25 ) );
+
+		// Operations (3) — listed under Sports on the Careers page; category to be confirmed by HR.
+		$add( 'sales-marketing', 'Sales and Marketing', 'operations' );
+		$add( 'executive-assistant', 'Executive Assistant', 'operations' );
+		$add( 'regional-manager', 'Regional Manager', 'operations' );
+
+		// Technology (7).
+		$add( 'illustrator-curriculum', 'Illustrator – Curriculum Development (Class 6–12)', 'technology' );
+		$add( 'java-developer', 'Java Developer', 'technology' );
+		$add( 'dotnet-core-developer', 'Dot Net Core Developer', 'technology' );
+		$add( 'angular-developer', 'Angular Developer', 'technology' );
+		$add( 'android-developer', 'Android Developer', 'technology' );
+		$add( 'react-native-developer', 'React Native Developer', 'technology' );
+		$add( 'ios-developer', 'iOS Developer', 'technology' );
 
 		if ( function_exists( 'apply_filters' ) ) {
 			$jobs = apply_filters( 'sqf_jobs', $jobs );
 		}
 		return $jobs;
+	}
+
+	/** Display names for the position groups, in drop-down order. */
+	public static function categories() {
+		return array(
+			'academic'   => 'Academics',
+			'sports'     => 'Sports',
+			'operations' => 'Operations',
+			'technology' => 'Technology',
+		);
+	}
+
+	/** @return array{0: int, 1: int} Minimum and maximum age for a job. */
+	public static function age_range( array $job ) {
+		return array(
+			isset( $job['min_age'] ) ? (int) $job['min_age'] : self::MIN_AGE,
+			isset( $job['max_age'] ) ? (int) $job['max_age'] : self::MAX_AGE,
+		);
 	}
 
 	/** @return array<string, array<string, mixed>> */

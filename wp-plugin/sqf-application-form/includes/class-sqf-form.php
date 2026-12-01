@@ -333,12 +333,40 @@ final class SQF_Form {
 		echo '<div class="sqf-field' . ( isset( $errors['sqf-job'] ) ? ' sqf-has-error' : '' ) . '">';
 		self::label( 'sqf-job', 'Position applied for', true );
 		self::error_text( 'sqf-job', $errors );
-		echo '<select id="sqf-job" name="job"' . self::described( 'sqf-job', $errors ) . ' required>';
+		$described = self::described( 'sqf-job', $errors, true );
+		echo '<select id="sqf-job" name="job"' . $described . ' required>';
 		echo '<option value="">Select a position</option>';
-		foreach ( $jobs as $id => $job ) {
-			echo '<option value="' . esc_attr( $id ) . '" data-category="' . esc_attr( $job['category'] ) . '" data-bed-ctet="' . esc_attr( $job['bed_ctet'] ) . '" data-pg="' . ( empty( $job['pg_required'] ) ? '0' : '1' ) . '"' . sqf_selected_attr( $job_id === $id ) . '>' . esc_html( $job['title'] ) . '</option>';
+		// Grouped by category so a long list is easy to scan.
+		foreach ( SQF_Config::categories() as $category => $group_label ) {
+			$in_group = array_filter(
+				$jobs,
+				static function ( $job ) use ( $category ) {
+					return $job['category'] === $category;
+				}
+			);
+			if ( ! $in_group ) {
+				continue;
+			}
+			echo '<optgroup label="' . esc_attr( $group_label ) . '">';
+			foreach ( $in_group as $id => $job ) {
+				$age_attr = '';
+				if ( isset( $job['min_age'] ) || isset( $job['max_age'] ) ) { // Only posts with their own limit.
+					list( $min_age, $max_age ) = SQF_Config::age_range( $job );
+					$age_attr = ' data-age="' . esc_attr( $min_age . '-' . $max_age ) . '"';
+				}
+				echo '<option value="' . esc_attr( $id ) . '" data-category="' . esc_attr( $job['category'] ) . '" data-bed-ctet="' . esc_attr( $job['bed_ctet'] ) . '" data-pg="' . ( empty( $job['pg_required'] ) ? '0' : '1' ) . '"' . $age_attr . sqf_selected_attr( $job_id === $id ) . '>' . esc_html( $job['title'] ) . '</option>';
+			}
+			echo '</optgroup>';
 		}
-		echo '</select></div>';
+		echo '</select>';
+		$selected  = isset( $jobs[ $job_id ] ) ? $jobs[ $job_id ] : null;
+		$age_hint  = '';
+		if ( $selected && ( isset( $selected['min_age'] ) || isset( $selected['max_age'] ) ) ) {
+			list( $min_age, $max_age ) = SQF_Config::age_range( $selected );
+			$age_hint = "Age limit for this post: {$min_age} to {$max_age} years.";
+		}
+		echo '<p class="sqf-hint" id="sqf-job-hint" aria-live="polite" data-sqf-age-hint>' . esc_html( $age_hint ) . '</p>';
+		echo '</div>';
 		self::fieldset_close();
 
 		// B. Personal details.

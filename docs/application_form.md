@@ -51,7 +51,7 @@ before implementation.
 
 | # | Field | Required | Input | Rules |
 |---|---|---|---|---|
-| A1 | Position applied for | Yes | Drop-down of open positions; pre-selected from `?job=` | Must be an ID from the plugin's list of **open** positions. Closed, unknown, or tampered IDs are rejected. The job title shown at submission is stored as a snapshot with the ID. |
+| A1 | Position applied for | Yes | Drop-down of open positions, grouped by category (Academics, Sports, Operations, Technology); pre-selected from `?job=`. The 64 posts were taken from the live Careers page on 2026-12-01 (`docs/positions_from_live_site.md`); HR to confirm. A post with its own age limit shows it under the drop-down. | Must be an ID from the plugin's list of **open** positions. Closed, unknown, or tampered IDs are rejected. The job title shown at submission is stored as a snapshot with the ID. |
 
 Each position in the plugin's job list carries:
 
@@ -71,7 +71,7 @@ document; they will be entered from the live site with HR's confirmation.
 | # | Field | Required | Input | Rules |
 |---|---|---|---|---|
 | B1 | Full name | Yes | Text | 2–140 characters after trimming. Letters (any script), spaces, `.` `'` `-`. Must contain at least one letter. Internal spaces collapsed. |
-| B2 | Date of birth | Yes | Date (`YYYY-MM-DD`; `DD/MM/YYYY` also accepted on the server and normalised) | Real calendar date. Applicant must be at least **18** and not over **70** on the submission date (**[Decide]** Q7). |
+| B2 | Date of birth | Yes | Date (`YYYY-MM-DD`; `DD/MM/YYYY` also accepted on the server and normalised) | Real calendar date. Age in completed years on the submission date must be within the post's range. Default 18–70; posts on the Careers page with an age limit use it ("Below 40" = at most 39; Multi-Tasking Staff 18–25). Out of range: "This post is open to applicants aged 18 to 39. Check your date of birth or choose another post." (**[Decide]** Q7 — cut-off date to be confirmed by HR.) |
 | B3 | Father's / Husband's name | Yes | Text | Same rules as B1. |
 | B4 | Mobile number | Yes | Tel | Indian mobile: optional `+91` or leading `0`, then 10 digits starting 6–9. Spaces and hyphens ignored. Stored as `+91XXXXXXXXXX`. (International numbers: **[Decide]** Q8.) |
 | B5 | Email address | Yes | Email | ≤ 254 characters; one `@`; local part ≤ 64; domain with at least one dot. Stored trimmed; domain lower-cased. |
@@ -499,7 +499,7 @@ the backend choice.
    period (section 8) or drop them?
 6. **Privacy notice and talent pool.** Approve the privacy notice text,
    retention periods, and the optional talent-pool consent checkbox.
-7. **Age limits.** Is 18–70 correct, or do some posts have other limits?
+7. **Age limits.** The Careers page sets per-post limits for most sports posts; the form now applies them (2026-12-01). Is age counted on the application date or a fixed cut-off date? Should academic, operations and technology posts have limits other than 18–70?
 8. **Mobile numbers.** Indian mobiles only, or allow international numbers?
    Is an alternate number wanted?
 9. **Address.** Structured (line, city, state, PIN) as proposed, or one text

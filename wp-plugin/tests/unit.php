@@ -7,6 +7,14 @@
 
 define( 'ABSPATH', '/var/www/html/' );
 require __DIR__ . '/lib.php';
+
+/** Test-only stand-in for WordPress's filter hook: adds one closed post. */
+function apply_filters( $tag, $value ) {
+	if ( 'sqf_jobs' === $tag ) {
+		$value['closed-test'] = array( 'title' => 'Closed test post', 'category' => 'sports', 'bed_ctet' => 'hidden', 'pg_required' => false, 'open' => false );
+	}
+	return $value;
+}
 $plugin = getenv( 'SQF_PLUGIN_DIR' ) ?: '/var/www/html/wp-content/plugins/sqf-application-form';
 foreach ( array( 'config', 'security', 'validator', 'uploads', 'outbox' ) as $class ) {
 	require $plugin . '/includes/class-sqf-' . $class . '.php';
@@ -40,10 +48,40 @@ t_eq( $levels, array( 'class_x', 'class_xii', 'graduation', 'bed', 'ctet' ), 'em
 
 t_section( 'Validator: position' );
 t_ok( has_error( validate( fake_application( array( 'job' => '' ) ) ), 'sqf-job' ), 'missing job rejected' );
-t_ok( has_error( validate( fake_application( array( 'job' => 'closed-sample' ) ) ), 'sqf-job' ), 'closed job rejected' );
+t_ok( has_error( validate( fake_application( array( 'job' => 'closed-test' ) ) ), 'sqf-job' ), 'closed job rejected' );
 t_ok( has_error( validate( fake_application( array( 'job' => '../etc/passwd' ) ) ), 'sqf-job' ), 'unknown job rejected' );
+
+t_section( 'Positions from the live Careers page' );
+$open = SQF_Config::open_jobs();
+t_eq( count( $open ), 64, '64 posts offered' );
+t_eq( array_count_values( array_column( $open, 'category' ) ), array( 'academic' => 18, 'sports' => 36, 'operations' => 3, 'technology' => 7 ), 'posts per category match the page (18 / 36 / 3 / 7)' );
+t_ok( ! array_filter( array_column( $open, 'title' ), static function ( $t ) { return false !== stripos( $t, 'SAMPLE' ); } ), 'no SAMPLE posts left' );
+t_eq( count( array_unique( array_column( $open, 'title' ) ) ), 64, 'every post title is unique' );
+$valid_shape = true;
+foreach ( $open as $id => $job ) {
+	$valid_shape = $valid_shape && preg_match( '/^[a-z0-9-]+$/', $id ) && isset( SQF_Config::categories()[ $job['category'] ] ) && in_array( $job['bed_ctet'], array( 'hidden', 'optional', 'required' ), true );
+}
+t_ok( $valid_shape, 'every post has a safe ID, a known category and a B.Ed./CTET rule' );
+t_eq( $open['pgt-history']['bed_ctet'] . '/' . $open['lab-assistant']['bed_ctet'] . '/' . $open['coach-boxing']['bed_ctet'], 'required/optional/hidden', 'B.Ed./CTET: required for PGT, optional for Lab Assistant, hidden for sports' );
+
+t_section( 'Per-post age limits' );
+// Application date in these tests is 2026-12-01.
+$age_case = static function ( $job, $dob ) {
+	return validate( fake_application( array( 'job' => $job, 'dob' => $dob ) ) );
+};
+$r = $age_case( 'assistant-coach-boxing', '1986-12-01' );
+t_eq( $r['errors']['sqf-dob'] ?? null, 'This post is open to applicants aged 18 to 39. Check your date of birth or choose another post.', 'Assistant Coach: aged 40 today rejected ("below 40")' );
+t_ok( ! has_error( $age_case( 'assistant-coach-boxing', '1986-12-02' ), 'sqf-dob' ), 'Assistant Coach: 39 (40th birthday tomorrow) accepted' );
+t_ok( has_error( $age_case( 'coach-boxing', '1981-11-15' ), 'sqf-dob' ), 'Coach: 45 rejected ("below 45")' );
+t_ok( ! has_error( $age_case( 'head-coach-boxing', '1967-12-02' ), 'sqf-dob' ), 'Head Coach: 58 accepted ("below 60")' );
+t_ok( has_error( $age_case( 'gym-instructor', '1991-06-01' ), 'sqf-dob' ), 'Gym Instructor: 35 rejected ("below 35")' );
+t_ok( has_error( $age_case( 'multi-tasking-staff', '2000-11-30' ), 'sqf-dob' ), 'Multi-Tasking Staff: 26 rejected (18–25)' );
+t_ok( ! has_error( $age_case( 'multi-tasking-staff', '2001-12-01' ), 'sqf-dob' ), 'Multi-Tasking Staff: 25 accepted' );
+$r = $age_case( 'tgt-math', '1957-12-02' );
+t_ok( ! has_error( $r, 'sqf-dob' ), 'post without its own limit: 68 accepted (default 18–70)' );
+t_eq( $age_case( 'tgt-math', '1955-01-01' )['errors']['sqf-dob'] ?? null, 'You must be between 18 and 70 years old to apply.', 'post without its own limit keeps the general message' );
 $app        = fake_application();
-$app['job'] = array( 'tgt-mathematics' );
+$app['job'] = array( 'tgt-math' );
 t_ok( has_error( validate( $app ), 'sqf-job' ), 'array instead of string rejected (type juggling)' );
 
 t_section( 'Validator: personal details' );
@@ -93,14 +131,14 @@ foreach ( array( '101%', '11/10', '78.456', '', '<b>', '%%%', '9/0' ) as $bad ) 
 $app = fake_application();
 unset( $app['q']['graduation'] );
 t_ok( has_error( validate( $app ), 'sqf-q-graduation-name' ), 'Graduation required for academic post' );
-$app['job'] = 'football-coach';
+$app['job'] = 'coach-badminton';
 t_ok( ! has_error( validate( $app ), 'sqf-q-graduation-name' ), 'Graduation optional for sports post' );
 $app = fake_application();
 unset( $app['q']['bed'] );
 t_ok( has_error( validate( $app ), 'sqf-q-bed-name' ), 'B.Ed. required for TGT' );
 $app['job'] = 'yoga-teacher';
 t_ok( ! has_error( validate( $app ), 'sqf-q-bed-name' ), 'B.Ed. optional for Yoga Teacher' );
-$r      = validate( fake_application( array( 'job' => 'football-coach' ) ) );
+$r      = validate( fake_application( array( 'job' => 'coach-badminton' ) ) );
 $levels = array_column( $r['data']['qualifications'], 'level' );
 t_ok( ! in_array( 'bed', $levels, true ) && ! in_array( 'ctet', $levels, true ), 'B.Ed./CTET values discarded for a sports post' );
 t_ok( has_error( validate( fake_application( array( 'q' => array( 'post_graduation' => array( 'name' => 'M.Sc.' ) ) ) ) ), 'sqf-q-post_graduation-board' ), 'partly filled optional row reports missing fields' );
@@ -182,7 +220,7 @@ function upload_set( array $override = array() ) {
 	);
 	return array_merge( $files, $override );
 }
-function check_uploads( array $files, array $post = array(), $job_id = 'tgt-mathematics' ) {
+function check_uploads( array $files, array $post = array(), $job_id = 'tgt-math' ) {
 	$jobs      = SQF_Config::jobs();
 	$job       = $jobs[ $job_id ];
 	$job['id'] = $job_id;
@@ -225,12 +263,12 @@ t_ok( isset( check_uploads( $files )['errors']['sqf-doc_photo'] ), 'missing requ
 $files = upload_set();
 unset( $files['doc_marksheet_1'] );
 t_ok( isset( check_uploads( $files )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet required for academic post' );
-t_ok( ! isset( check_uploads( $files, array(), 'football-coach' )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet optional for sports post' );
+t_ok( ! isset( check_uploads( $files, array(), 'coach-badminton' )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet optional for sports post' );
 $files = upload_set();
 unset( $files['doc_bedctet_1'] );
 t_ok( isset( check_uploads( $files )['errors']['sqf-doc_bedctet_1'] ), 'B.Ed./CTET certificate required for TGT' );
 t_ok( ! isset( check_uploads( $files, array(), 'yoga-teacher' )['errors']['sqf-doc_bedctet_1'] ), 'B.Ed./CTET certificate optional for Yoga Teacher' );
-$r = check_uploads( upload_set( array( 'doc_bedctet_1' => files_entry( fixture_write( 'bed.pdf', fake_pdf() ), 'bed.pdf' ) ) ), array(), 'football-coach' );
+$r = check_uploads( upload_set( array( 'doc_bedctet_1' => files_entry( fixture_write( 'bed.pdf', fake_pdf() ), 'bed.pdf' ) ) ), array(), 'coach-badminton' );
 t_ok( ! in_array( 'doc_bedctet', array_column( $r['files'], 'slot' ), true ), 'B.Ed./CTET document ignored for sports post' );
 $arr = upload_set( array( 'doc_cv' => array( 'name' => array( 'a.pdf' ), 'tmp_name' => array( '/x' ), 'error' => array( 0 ), 'size' => array( 1 ) ) ) );
 t_ok( isset( check_uploads( $arr )['errors']['sqf-doc_cv'] ), 'array-style upload for a single input ignored (treated as missing)' );
