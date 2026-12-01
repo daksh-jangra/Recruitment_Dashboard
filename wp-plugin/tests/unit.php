@@ -1,0 +1,350 @@
+<?php
+/**
+ * Unit and security tests for the plugin's pure-PHP classes. No WordPress
+ * needed. Run inside the local container:
+ *   docker compose exec -T wordpress php /opt/sqf-tests/unit.php
+ */
+
+define( 'ABSPATH', '/var/www/html/' );
+require __DIR__ . '/lib.php';
+$plugin = getenv( 'SQF_PLUGIN_DIR' ) ?: '/var/www/html/wp-content/plugins/sqf-application-form';
+foreach ( array( 'config', 'security', 'validator', 'uploads', 'outbox' ) as $class ) {
+	require $plugin . '/includes/class-sqf-' . $class . '.php';
+}
+
+$today = new DateTimeImmutable( '2026-12-01', new DateTimeZone( 'Asia/Kolkata' ) );
+function validate( array $post ) {
+	global $today;
+	return ( new SQF_Validator( $today ) )->validate( $post );
+}
+function has_error( array $result, $id ) {
+	return isset( $result['errors'][ $id ] );
+}
+
+// =============================================================================
+t_section( 'Validator: valid application' );
+$r = validate( fake_application() );
+t_eq( $r['errors'], array(), 'complete academic application has no errors' );
+t_eq( $r['data']['mobile'], '+919876543210', 'mobile normalised to +91XXXXXXXXXX' );
+t_eq( $r['data']['email'], 'asha.test@example.test', 'email domain lower-cased' );
+t_eq( $r['data']['employment']['expected_ctc'], 540000, 'CTC commas removed' );
+t_eq( $r['data']['experience'][0]['total_months'], 36, 'experience 2018-06..2021-05 = 36 months' );
+t_eq( $r['data']['experience'][1]['total_months'], 67, 'current job counted to submission month (2021-06..2026-12)' );
+t_eq( $r['data']['total_experience_months'], 103, 'total experience summed' );
+t_eq( $r['data']['declaration']['text'], SQF_Config::DECLARATION_TEXT, 'declaration text taken from server copy' );
+t_ok( ! array_key_exists( 'aadhaar', $r['data'] ), 'no Aadhaar key in data' );
+$levels = array_column( $r['data']['qualifications'], 'level' );
+t_eq( $levels, array( 'class_x', 'class_xii', 'graduation', 'bed', 'ctet' ), 'empty optional PG row dropped; B.Ed./CTET kept for TGT' );
+
+t_section( 'Validator: position' );
+t_ok( has_error( validate( fake_application( array( 'job' => '' ) ) ), 'sqf-job' ), 'missing job rejected' );
+t_ok( has_error( validate( fake_application( array( 'job' => 'closed-sample' ) ) ), 'sqf-job' ), 'closed job rejected' );
+t_ok( has_error( validate( fake_application( array( 'job' => '../etc/passwd' ) ) ), 'sqf-job' ), 'unknown job rejected' );
+$app        = fake_application();
+$app['job'] = array( 'tgt-mathematics' );
+t_ok( has_error( validate( $app ), 'sqf-job' ), 'array instead of string rejected (type juggling)' );
+
+t_section( 'Validator: personal details' );
+foreach ( array( 'A', 'Asha123', '<script>alert(1)</script>', "Asha\x00Test", "Asha\nTest" ) as $bad ) {
+	t_ok( has_error( validate( fake_application( array( 'full_name' => $bad, 'typed_name' => $bad ) ) ), 'sqf-full_name' ), 'name rejected: ' . json_encode( $bad ) );
+}
+foreach ( array( "O'Brien-Singh", 'Ánanya D. Rao', 'राम कुमार' ) as $good ) {
+	t_ok( ! has_error( validate( fake_application( array( 'full_name' => $good, 'typed_name' => $good ) ) ), 'sqf-full_name' ), 'name accepted: ' . $good );
+}
+foreach ( array( '17/05/1994', '17-05-1994', '1994-05-17' ) as $good ) {
+	t_ok( ! has_error( validate( fake_application( array( 'dob' => $good ) ) ), 'sqf-dob' ), 'DOB format accepted: ' . $good );
+}
+foreach ( array( '30/02/1994', '1994-13-01', 'yesterday', '2026-12-01', '2009-01-01', '1950-01-01' ) as $bad ) {
+	t_ok( has_error( validate( fake_application( array( 'dob' => $bad ) ) ), 'sqf-dob' ), 'DOB rejected: ' . $bad );
+}
+t_ok( ! has_error( validate( fake_application( array( 'dob' => '2008-12-01' ) ) ), 'sqf-dob' ), 'exactly 18 today accepted' );
+foreach ( array( '9876543210', '09876543210', '+91-98765-43210' ) as $good ) {
+	t_ok( ! has_error( validate( fake_application( array( 'mobile' => $good ) ) ), 'sqf-mobile' ), 'mobile accepted: ' . $good );
+}
+foreach ( array( '5876543210', '987654321', '98765432101', '+1 2025550123', 'abc' ) as $bad ) {
+	t_ok( has_error( validate( fake_application( array( 'mobile' => $bad ) ) ), 'sqf-mobile' ), 'mobile rejected: ' . $bad );
+}
+t_ok( has_error( validate( fake_application( array( 'email' => 'not-an-email' ) ) ), 'sqf-email' ), 'invalid email rejected' );
+t_ok( has_error( validate( fake_application( array( 'email_confirm' => 'other@example.test' ) ) ), 'sqf-email_confirm' ), 'email confirmation mismatch rejected' );
+t_ok( has_error( validate( fake_application( array( 'email' => 'a<b@example.test', 'email_confirm' => 'a<b@example.test' ) ) ), 'sqf-email' ), 'email with < rejected' );
+
+t_section( 'Validator: address' );
+t_ok( has_error( validate( fake_application( array( 'pin' => '012345' ) ) ), 'sqf-pin' ), 'PIN starting with 0 rejected' );
+t_ok( has_error( validate( fake_application( array( 'pin' => '12345' ) ) ), 'sqf-pin' ), '5-digit PIN rejected' );
+t_ok( has_error( validate( fake_application( array( 'state' => 'Atlantis' ) ) ), 'sqf-state' ), 'unknown state rejected' );
+t_ok( has_error( validate( fake_application( array( 'addr1' => '' ) ) ), 'sqf-addr1' ), 'missing address line 1 rejected' );
+t_ok( has_error( validate( fake_application( array( 'city' => str_repeat( 'a', 101 ) ) ) ), 'sqf-city' ), 'city over 100 characters rejected' );
+t_ok( has_error( validate( fake_application( array( 'addr1' => '<img src=x onerror=alert(1)>' ) ) ), 'sqf-addr1' ), 'HTML in address rejected' );
+
+t_section( 'Validator: qualifications' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_xii' => array( 'year' => '2010' ) ) ) ) ), 'sqf-q-class_xii-year' ), 'Class XII year same as Class X rejected' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'graduation' => array( 'year' => '2011' ) ) ) ) ), 'sqf-q-graduation-year' ), 'Graduation before Class XII rejected' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_x' => array( 'year' => '2006' ) ) ) ) ), 'sqf-q-class_x-year' ), 'Class X less than 13 years after birth rejected' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_x' => array( 'year' => '1949' ) ) ) ) ), 'sqf-q-class_x-year' ), 'year before 1950 rejected' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_x' => array( 'year' => '2028' ) ) ) ) ), 'sqf-q-class_x-year' ), 'year after next year rejected' );
+foreach ( array( '78.4%', '100', '8.2/10', 'A1', 'First Division', 'Qualified', 'B+' ) as $good ) {
+	t_ok( SQF_Validator::valid_grade( $good ), 'grade accepted: ' . $good );
+}
+foreach ( array( '101%', '11/10', '78.456', '', '<b>', '%%%', '9/0' ) as $bad ) {
+	t_ok( ! SQF_Validator::valid_grade( $bad ), 'grade rejected: ' . json_encode( $bad ) );
+}
+$app = fake_application();
+unset( $app['q']['graduation'] );
+t_ok( has_error( validate( $app ), 'sqf-q-graduation-name' ), 'Graduation required for academic post' );
+$app['job'] = 'football-coach';
+t_ok( ! has_error( validate( $app ), 'sqf-q-graduation-name' ), 'Graduation optional for sports post' );
+$app = fake_application();
+unset( $app['q']['bed'] );
+t_ok( has_error( validate( $app ), 'sqf-q-bed-name' ), 'B.Ed. required for TGT' );
+$app['job'] = 'yoga-teacher';
+t_ok( ! has_error( validate( $app ), 'sqf-q-bed-name' ), 'B.Ed. optional for Yoga Teacher' );
+$r      = validate( fake_application( array( 'job' => 'football-coach' ) ) );
+$levels = array_column( $r['data']['qualifications'], 'level' );
+t_ok( ! in_array( 'bed', $levels, true ) && ! in_array( 'ctet', $levels, true ), 'B.Ed./CTET values discarded for a sports post' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'post_graduation' => array( 'name' => 'M.Sc.' ) ) ) ) ), 'sqf-q-post_graduation-board' ), 'partly filled optional row reports missing fields' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_xii' => array( 'subjects' => '' ) ) ) ) ), 'sqf-q-class_xii-subjects' ), 'subjects required for Class XII' );
+$r = validate( fake_application( array( 'q' => array( 'class_x' => array( 'name' => 'Hacked' ) ) ) ) );
+t_eq( $r['data']['qualifications'][0]['qualification'], 'Class X', 'fixed qualification name cannot be changed by client' );
+$app       = fake_application();
+$app['qa'] = array( 7 => array( 'name' => 'Extra', 'board' => 'X', 'year' => '2019', 'grade' => 'A', 'subjects' => 'Y' ) );
+t_ok( ! empty( validate( $app )['errors'] ), 'additional qualification index beyond 5 rejected' );
+
+t_section( 'Validator: experience' );
+$app            = fake_application();
+$app['fresher'] = '1';
+t_ok( has_error( validate( $app ), 'sqf-fresher' ), 'fresher with experience rows rejected' );
+$app['exp']         = array();
+$app['current_ctc'] = '';
+$app['notice_period'] = '';
+$r = validate( $app );
+t_eq( $r['errors'], array(), 'fresher with no rows and no CTC accepted' );
+$app['fresher'] = '';
+t_ok( has_error( validate( $app ), 'sqf-fresher' ), 'not fresher and no rows rejected' );
+$app        = fake_application();
+$app['exp'] = array( array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2020-05', 'to' => '2020-04' ) );
+t_ok( has_error( validate( $app ), 'sqf-exp-0-to' ), 'end before start rejected' );
+$app['exp'][0]['to'] = '2027-01';
+t_ok( has_error( validate( $app ), 'sqf-exp-0-to' ), 'future end month rejected' );
+$app['exp'][0] = array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2007-01', 'to' => '2008-01' );
+t_ok( has_error( validate( $app ), 'sqf-exp-0-from' ), 'start before 14th birthday rejected' );
+$app['exp'] = array(
+	array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2020-01', 'current' => '1' ),
+	array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2021-01', 'current' => '1' ),
+);
+t_ok( has_error( validate( $app ), 'sqf-exp-0-current' ), 'two current jobs rejected' );
+$app['exp'] = array( array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '01/2020', 'to' => '12/2020' ) );
+$r          = validate( $app );
+t_eq( $r['data']['experience'][0]['total_months'] ?? null, 12, 'MM/YYYY accepted; Jan–Dec = 12 months' );
+t_eq( $r['data']['experience'][0]['total'] ?? null, '1 year', 'total formatted' );
+t_ok( has_error( $r, 'sqf-current_ctc' ) === false && has_error( $r, 'sqf-notice_period' ) === false, 'CTC/notice optional when not currently employed' );
+$app = fake_application( array( 'current_ctc' => '', 'notice_period' => '' ) );
+$r   = validate( $app );
+t_ok( has_error( $r, 'sqf-current_ctc' ) && has_error( $r, 'sqf-notice_period' ), 'CTC and notice period required when currently employed' );
+t_ok( has_error( validate( fake_application( array( 'expected_ctc' => '4.5 lakh' ) ) ), 'sqf-expected_ctc' ), 'non-numeric CTC rejected' );
+t_ok( has_error( validate( fake_application( array( 'notice_period' => '45 days' ) ) ), 'sqf-notice_period' ), 'notice period outside list rejected' );
+
+t_section( 'Validator: declaration' );
+t_ok( has_error( validate( fake_application( array( 'declaration_accept' => '' ) ) ), 'sqf-declaration_accept' ), 'declaration must be accepted' );
+t_ok( has_error( validate( fake_application( array( 'typed_name' => 'Someone Else' ) ) ), 'sqf-typed_name' ), 'typed name must match' );
+$r = validate( fake_application( array( 'declaration_text' => 'tampered', 'aadhaar' => '1234 5678 9012' ) ) );
+t_eq( $r['data']['declaration']['text'], SQF_Config::DECLARATION_TEXT, 'client cannot replace declaration text' );
+t_ok( false === strpos( json_encode( $r['data'] ), '1234 5678 9012' ), 'unknown field (aadhaar) not stored' );
+
+t_section( 'Validator: error messages never echo input' );
+$evil = '<script>EVIL</script>';
+$r    = validate( fake_application( array( 'full_name' => $evil, 'city' => $evil, 'q' => array( 'class_x' => array( 'grade' => $evil ) ) ) ) );
+t_ok( false === strpos( implode( ' ', $r['errors'] ), 'EVIL' ), 'error messages contain no applicant input' );
+
+// =============================================================================
+t_section( 'Uploads' );
+function upload_set( array $override = array() ) {
+	$files = array(
+		'doc_cv'          => files_entry( fixture_write( 'cv.pdf', fake_pdf() ), 'My CV.pdf' ),
+		'doc_photo'       => files_entry( fixture_write( 'photo.jpg', fake_jpeg() ), 'photo.JPG' ),
+		'doc_marksheet_1' => files_entry( fixture_write( 'marks.png', fake_png() ), 'marks.png' ),
+		'doc_bedctet_1'   => files_entry( fixture_write( 'ctet.pdf', fake_pdf() ), 'ctet.pdf' ),
+	);
+	return array_merge( $files, $override );
+}
+function check_uploads( array $files, array $post = array(), $job_id = 'tgt-mathematics' ) {
+	$jobs      = SQF_Config::jobs();
+	$job       = $jobs[ $job_id ];
+	$job['id'] = $job_id;
+	$post      = array_merge( array( 'sig_data' => fake_signature_data_url() ), $post );
+	$u         = new SQF_Uploads( false );
+	$GLOBALS['sqf_keep_alive'][] = $u; // Its temp files live as long as the instance.
+	return $u->validate( $files, $post, $job );
+}
+$r = check_uploads( upload_set() );
+t_eq( $r['errors'], array(), 'CV + photo + mark sheet + CTET certificate + drawn signature accepted' );
+t_eq( count( $r['files'] ), 5, 'five files returned (including signature)' );
+t_eq( $r['files'][1]['extension'], 'jpg', '.JPG normalised to jpg' );
+t_eq( end( $r['files'] )['source'] ?? '', 'drawn', 'signature marked as drawn' );
+
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'cv.png', fake_png() ), 'cv.png' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'CV as PNG rejected (CV must be PDF)' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'html.pdf', "<html><script>alert(1)</script></html>" ), 'cv.pdf' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'HTML renamed to .pdf rejected (content check)' );
+$r = check_uploads( upload_set( array( 'doc_photo' => files_entry( fixture_write( 'pdf.png', fake_pdf() ), 'photo.png' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_photo'] ), 'PDF renamed to .png rejected' );
+foreach ( array( 'shell.php', 'cv.pdf.php', 'cv.phtml', 'cv' ) as $name ) {
+	$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'x.pdf', fake_pdf() ), $name ) ) ) );
+	t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'dangerous or missing extension rejected: ' . $name );
+}
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'big.pdf', fake_pdf_of_size( 5000001 ) ), 'cv.pdf' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ) && false !== strpos( $r['errors']['sqf-doc_cv'], '5 MB' ), '5,000,001-byte file rejected as too large' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'max.pdf', fake_pdf_of_size( 5000000 ) ), 'cv.pdf' ) ) ) );
+t_ok( ! isset( $r['errors']['sqf-doc_cv'] ), 'exactly 5,000,000-byte file accepted' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'empty.pdf', '' ), 'cv.pdf' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'empty file rejected' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'enc.pdf', fake_pdf( 0, true ) ), 'cv.pdf' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ) && false !== strpos( $r['errors']['sqf-doc_cv'], 'password' ), 'encrypted PDF rejected' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( '/nonexistent', 'cv.pdf', UPLOAD_ERR_INI_SIZE ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'PHP upload_max_filesize error reported as too large' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( '/nonexistent', 'cv.pdf', UPLOAD_ERR_NO_FILE ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'missing required CV rejected' );
+$files = upload_set();
+unset( $files['doc_photo'] );
+t_ok( isset( check_uploads( $files )['errors']['sqf-doc_photo'] ), 'missing required photo rejected' );
+$files = upload_set();
+unset( $files['doc_marksheet_1'] );
+t_ok( isset( check_uploads( $files )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet required for academic post' );
+t_ok( ! isset( check_uploads( $files, array(), 'football-coach' )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet optional for sports post' );
+$files = upload_set();
+unset( $files['doc_bedctet_1'] );
+t_ok( isset( check_uploads( $files )['errors']['sqf-doc_bedctet_1'] ), 'B.Ed./CTET certificate required for TGT' );
+t_ok( ! isset( check_uploads( $files, array(), 'yoga-teacher' )['errors']['sqf-doc_bedctet_1'] ), 'B.Ed./CTET certificate optional for Yoga Teacher' );
+$r = check_uploads( upload_set( array( 'doc_bedctet_1' => files_entry( fixture_write( 'bed.pdf', fake_pdf() ), 'bed.pdf' ) ) ), array(), 'football-coach' );
+t_ok( ! in_array( 'doc_bedctet', array_column( $r['files'], 'slot' ), true ), 'B.Ed./CTET document ignored for sports post' );
+$arr = upload_set( array( 'doc_cv' => array( 'name' => array( 'a.pdf' ), 'tmp_name' => array( '/x' ), 'error' => array( 0 ), 'size' => array( 1 ) ) ) );
+t_ok( isset( check_uploads( $arr )['errors']['sqf-doc_cv'] ), 'array-style upload for a single input ignored (treated as missing)' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'cv2.pdf', fake_pdf() ), '../../../etc/evil.pdf' ) ) ) );
+t_eq( $r['files'][0]['original_name'] ?? null, 'evil.pdf', 'path components stripped from original filename' );
+
+t_section( 'Uploads: totals' );
+$all = upload_set();
+foreach ( array( 'doc_marksheet_2', 'doc_degree_1', 'doc_degree_2', 'doc_bedctet_1', 'doc_bedctet_2', 'doc_experience_1', 'doc_experience_2' ) as $i => $input ) {
+	$all[ $input ] = files_entry( fixture_write( "extra{$i}.pdf", fake_pdf() ), "extra{$i}.pdf" );
+}
+t_ok( isset( check_uploads( $all )['errors']['sqf-documents'] ), '10 documents + signature (11 files) rejected' );
+$big = upload_set();
+foreach ( array( 'doc_cv', 'doc_marksheet_1', 'doc_marksheet_2', 'doc_degree_1', 'doc_degree_2' ) as $i => $input ) {
+	$big[ $input ] = files_entry( fixture_write( "big{$i}.pdf", fake_pdf_of_size( 4500000 ) ), "big{$i}.pdf" );
+}
+t_ok( isset( check_uploads( $big )['errors']['sqf-documents'] ), 'over 20,000,000 bytes in total rejected' );
+
+t_section( 'Uploads: signature' );
+t_ok( isset( check_uploads( upload_set(), array( 'sig_data' => fake_signature_data_url( false ) ) )['errors']['sqf-signature'] ), 'blank drawn signature rejected' );
+t_ok( isset( check_uploads( upload_set(), array( 'sig_data' => 'data:image/svg+xml;base64,PHN2Zz4=' ) )['errors']['sqf-signature'] ), 'SVG data URL rejected' );
+t_ok( isset( check_uploads( upload_set(), array( 'sig_data' => 'data:image/png;base64,' . base64_encode( '<html>' ) ) )['errors']['sqf-signature'] ), 'non-PNG bytes in PNG data URL rejected' );
+t_ok( isset( check_uploads( upload_set(), array( 'sig_data' => 'data:image/png;base64,' . str_repeat( 'A', 1000001 ) ) )['errors']['sqf-signature'] ), 'oversized data URL rejected' );
+t_ok( isset( check_uploads( upload_set(), array( 'sig_data' => '' ) )['errors']['sqf-signature'] ), 'missing signature rejected' );
+$r = check_uploads( upload_set( array( 'sig_file' => files_entry( fixture_write( 'sig.png', fake_png() ), 'sig.png' ) ) ), array( 'sig_data' => '' ) );
+t_ok( ! isset( $r['errors']['sqf-signature'] ), 'uploaded signature image accepted' );
+$r = check_uploads( upload_set( array( 'sig_file' => files_entry( fixture_write( 'sigw.png', fake_png( false ) ), 'sig.png' ) ) ), array( 'sig_data' => '' ) );
+t_ok( isset( $r['errors']['sqf-signature'] ), 'blank uploaded signature rejected' );
+$r = check_uploads( upload_set( array( 'sig_file' => files_entry( fixture_write( 'sig.pdf', fake_pdf() ), 'sig.pdf' ) ) ), array( 'sig_data' => '' ) );
+t_ok( isset( $r['errors']['sqf-signature'] ), 'PDF signature rejected' );
+
+// =============================================================================
+t_section( 'Security: tokens, references, IP, logging' );
+$key   = 'test-key-' . bin2hex( random_bytes( 8 ) );
+$now   = 1764547200;
+$token = SQF_Security::issue_token( $key, $now );
+$ok    = SQF_Security::verify_token( $token, $key, $now + 60, 86400 );
+t_ok( $ok['ok'] && SQF_Security::is_uuid4( $ok['uuid'] ), 'issued token verifies and carries a v4 UUID' );
+t_eq( SQF_Security::verify_token( $token, 'other-key', $now, 86400 )['reason'] ?? '', 'invalid', 'token with another key rejected' );
+$tampered = preg_replace( '/^[0-9a-f]/', 'f' === $token[0] ? 'e' : 'f', $token );
+t_eq( SQF_Security::verify_token( $tampered, $key, $now, 86400 )['reason'] ?? '', 'invalid', 'token with changed UUID rejected' );
+t_eq( SQF_Security::verify_token( $token, $key, $now + 86401, 86400 )['reason'] ?? '', 'expired', 'token older than 24 hours rejected' );
+t_eq( SQF_Security::verify_token( SQF_Security::issue_token( $key, $now + 3600 ), $key, $now, 86400 )['reason'] ?? '', 'expired', 'token from the future rejected' );
+t_eq( SQF_Security::verify_token( array( $token ), $key, $now, 86400 )['ok'], false, 'array token rejected' );
+$refs = array();
+for ( $i = 0; $i < 500; $i++ ) {
+	$refs[] = SQF_Security::reference( $today );
+}
+t_ok( count( array_filter( $refs, array( 'SQF_Security', 'is_reference' ) ) ) === 500, 'references match SQF-YYMMDD-XXXXXX with Crockford alphabet' );
+t_ok( 0 === strpos( $refs[0], 'SQF-261201-' ), 'reference date is the IST submission date' );
+t_ok( count( array_unique( $refs ) ) === 500, '500 references are all different' );
+t_ok( ! preg_match( '/[ILOU]/', implode( '', array_map( function ( $r ) { return substr( $r, 11 ); }, $refs ) ) ), 'no I, L, O or U in references' );
+t_eq( SQF_Security::client_ip( array( 'REMOTE_ADDR' => '203.0.113.9', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4' ) ), '203.0.113.9', 'X-Forwarded-For ignored without a trusted proxy' );
+t_eq( SQF_Security::client_ip( array( 'REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '1.2.3.4, 198.51.100.7' ), array( '10.0.0.2' ) ), '198.51.100.7', 'trusted proxy: right-most untrusted hop used' );
+t_eq( SQF_Security::client_ip( array( 'REMOTE_ADDR' => 'not-an-ip' ) ), null, 'invalid REMOTE_ADDR rejected' );
+$log = tempnam( sys_get_temp_dir(), 'sqflog' );
+ini_set( 'error_log', $log );
+SQF_Security::log( 'accepted', array( 'uuid' => 'abc', 'email' => 'asha.test@example.test', 'reference' => "SQF-1\nINJECT" ) );
+$line = file_get_contents( $log );
+t_ok( false === strpos( $line, 'example.test' ), 'log drops non-whitelisted keys (email)' );
+t_ok( 1 === substr_count( trim( $line ), "\n" ) + 1 && false !== strpos( $line, 'SQF-1INJECT' ), 'log values cannot inject new lines' );
+unlink( $log );
+ini_restore( 'error_log' );
+
+// =============================================================================
+t_section( 'Outbox' );
+$base   = sys_get_temp_dir() . '/sqf-outbox-test-' . bin2hex( random_bytes( 4 ) );
+$web    = sys_get_temp_dir() . '/sqf-web-test-' . bin2hex( random_bytes( 4 ) );
+mkdir( $base, 0700 );
+mkdir( $web, 0755 );
+mkdir( $web . '/inside', 0700 );
+$copy = function ( $from, $to ) {
+	return copy( $from, $to );
+};
+$utc       = new DateTimeImmutable( '2026-12-01T09:00:00Z' );
+$validated = validate( fake_application() );
+$record    = $validated['data'];
+$files     = check_uploads( upload_set() )['files'];
+
+foreach ( array( '' => 'outbox_not_configured', 'relative/path' => 'outbox_not_configured', '/nonexistent/x' => 'outbox_unavailable', $web . '/inside' => 'outbox_inside_web_root' ) as $dir => $expected ) {
+	try {
+		new SQF_Outbox( $dir, array( $web ) );
+		t_ok( false, 'outbox rejected: ' . $expected );
+	} catch ( SQF_Outbox_Exception $e ) {
+		t_eq( $e->getMessage(), $expected, 'outbox rejected: ' . $expected );
+	}
+}
+
+$outbox = new SQF_Outbox( $base, array( $web ) );
+$uuid   = SQF_Security::uuid4();
+$res    = $outbox->store( $uuid, 'fp-1', $record, $files, $copy, $utc );
+t_eq( $res['status'], 'stored', 'submission stored' );
+$dir = $base . '/submissions/' . $uuid;
+t_ok( SQF_Security::is_reference( $res['meta']['reference'] ), 'reference generated' );
+t_eq( substr( sprintf( '%o', fileperms( $dir ) ), -4 ), '0700', 'submission directory is 0700' );
+t_eq( substr( sprintf( '%o', fileperms( $dir . '/submission.json' ) ), -4 ), '0600', 'submission.json is 0600' );
+$json = json_decode( file_get_contents( $dir . '/submission.json' ), true );
+t_eq( $json['reference'], $res['meta']['reference'], 'record contains the reference' );
+t_eq( $json['submitted_at'], '2026-12-01T09:00:00Z', 'submitted time stored in UTC' );
+t_eq( count( $json['files'] ), 5, 'five files recorded' );
+$ok_names = true;
+foreach ( $json['files'] as $f ) {
+	$path = $dir . '/files/' . $f['stored_name'];
+	$ok_names = $ok_names && preg_match( '/^[0-9a-f]{32}\.(pdf|jpg|png)$/', $f['stored_name'] ) && hash_file( 'sha256', $path ) === $f['sha256'] && '0600' === substr( sprintf( '%o', fileperms( $path ) ), -4 );
+}
+t_ok( $ok_names, 'files stored under random names, 0600, with matching SHA-256' );
+t_ok( false === stripos( file_get_contents( $dir . '/submission.json' ), 'aadhaar' ), 'no Aadhaar in stored record' );
+t_eq( count( glob( $base . '/tmp/*' ) ), 0, 'staging area empty after store' );
+
+$again = $outbox->store( $uuid, 'fp-1', $record, $files, $copy, $utc );
+t_ok( 'duplicate' === $again['status'] && $again['meta']['reference'] === $res['meta']['reference'], 'same UUID and applicant returns the original reference' );
+t_eq( $outbox->store( $uuid, 'fp-OTHER', $record, $files, $copy, $utc )['status'], 'uuid_conflict', 'same UUID, different applicant reported as conflict' );
+t_eq( count( glob( $base . '/submissions/*' ) ), 1, 'no extra submission created by duplicates' );
+
+$fail_uuid = SQF_Security::uuid4();
+$refs_before = count( glob( $base . '/refs/*' ) );
+try {
+	$outbox->store( $fail_uuid, 'fp-2', $record, $files, function () { return false; }, $utc );
+	t_ok( false, 'failed file move raises an error' );
+} catch ( SQF_Outbox_Exception $e ) {
+	t_eq( $e->getMessage(), 'file_move_failed', 'failed file move raises an error' );
+}
+t_ok( ! is_dir( $base . '/submissions/' . $fail_uuid ) && 0 === count( glob( $base . '/tmp/*' ) ), 'failed store leaves no partial submission' );
+t_eq( count( glob( $base . '/refs/*' ) ), $refs_before, 'failed store releases its reference' );
+try {
+	$outbox->store( '../../etc', 'fp', $record, $files, $copy, $utc );
+	t_ok( false, 'path-like UUID rejected' );
+} catch ( SQF_Outbox_Exception $e ) {
+	t_eq( $e->getMessage(), 'invalid_uuid', 'path-like UUID rejected' );
+}
+
+exec( 'rm -rf ' . escapeshellarg( $base ) . ' ' . escapeshellarg( $web ) );
+t_finish();

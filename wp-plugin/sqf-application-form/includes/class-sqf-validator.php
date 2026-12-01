@@ -1,0 +1,600 @@
+<?php
+/**
+ * Server-side validation of the text fields (spec sections 3–8, 10, 11).
+ *
+ * Pure PHP: no WordPress calls, so it can be unit-tested. Input must already
+ * be unslashed. Errors are keyed by the HTML id of the field they belong to,
+ * in form order, and never contain applicant input.
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class SQF_Validator {
+
+	/** @var array<string, string> */
+	private $errors = array();
+
+	/** @var DateTimeImmutable */
+	private $today;
+
+	/**
+	 * @param DateTimeImmutable $today Submission date in IST.
+	 */
+	public function __construct( DateTimeImmutable $today ) {
+		$this->today = $today->setTime( 0, 0 );
+	}
+
+	/**
+	 * @param array<string, mixed> $post Unslashed POST data.
+	 * @return array{errors: array<string, string>, data: array<string, mixed>, job: ?array}
+	 */
+	public function validate( array $post ) {
+		$this->errors = array();
+		$data         = array();
+
+		// --- A. Position -------------------------------------------------------
+		$job_id = $this->scalar( $post, 'job' );
+		$jobs   = SQF_Config::open_jobs();
+		$job    = null;
+		if ( '' === $job_id || ! isset( $jobs[ $job_id ] ) ) {
+			$this->error( 'sqf-job', 'Select the position you are applying for.' );
+		} else {
+			$job         = $jobs[ $job_id ];
+			$job['id']   = $job_id;
+			$data['job'] = array(
+				'id'       => $job_id,
+				'title'    => $job['title'],
+				'category' => $job['category'],
+				'bed_ctet' => $job['bed_ctet'],
+			);
+		}
+
+		// --- B. Personal details -----------------------------------------------
+		$name_msg          = 'Enter your full name using letters, spaces, full stops, apostrophes or hyphens.';
+		$data['full_name'] = $this->person_name( $post, 'full_name', 'sqf-full_name', $name_msg );
+
+		$dob = $this->date_of_birth( $post );
+		if ( $dob ) {
+			$data['date_of_birth'] = $dob->format( 'Y-m-d' );
+		}
+
+		$data['father_husband_name'] = $this->person_name( $post, 'parent_name', 'sqf-parent_name', "Enter your father's or husband's name." );
+
+		$mobile = preg_replace( '/[\s-]+/', '', $this->scalar( $post, 'mobile' ) );
+		if ( preg_match( '/^(?:\+91|0)?([6-9][0-9]{9})$/', $mobile, $m ) ) {
+			$data['mobile'] = '+91' . $m[1];
+		} else {
+			$this->error( 'sqf-mobile', 'Enter a 10-digit Indian mobile number, for example 98765 43210.' );
+		}
+
+		$email = $this->email( $this->scalar( $post, 'email' ) );
+		if ( null === $email ) {
+			$this->error( 'sqf-email', 'Enter an email address in the format name@example.com.' );
+		} else {
+			$data['email'] = $email;
+			$confirm       = $this->email( $this->scalar( $post, 'email_confirm' ) );
+			if ( null === $confirm || strtolower( $confirm ) !== strtolower( $email ) ) {
+				$this->error( 'sqf-email_confirm', 'The email addresses do not match.' );
+			}
+		}
+
+		// --- C. Address ----------------------------------------------------------
+		$data['address'] = array(
+			'line1' => $this->text( $post, 'addr1', 'sqf-addr1', 1, 200, 'Enter your address.' ),
+			'line2' => $this->text( $post, 'addr2', 'sqf-addr2', 0, 200, 'Enter your address.' ),
+			'city'  => $this->text( $post, 'city', 'sqf-city', 1, 100, 'Enter your city or town.' ),
+		);
+		$state = $this->scalar( $post, 'state' );
+		if ( in_array( $state, SQF_Config::states(), true ) ) {
+			$data['address']['state'] = $state;
+		} else {
+			$this->error( 'sqf-state', 'Select your state or union territory.' );
+		}
+		$pin = $this->scalar( $post, 'pin' );
+		if ( preg_match( '/^[1-9][0-9]{5}$/', $pin ) ) {
+			$data['address']['pin'] = $pin;
+		} else {
+			$this->error( 'sqf-pin', 'Enter a 6-digit PIN code.' );
+		}
+
+		// --- D. Qualifications ---------------------------------------------------
+		$data['qualifications'] = $this->qualifications( $post, $job, $dob );
+
+		// --- E. Experience -------------------------------------------------------
+		$experience         = $this->experience( $post, $dob );
+		$data['fresher']    = $experience['fresher'];
+		$data['experience'] = $experience['rows'];
+		$data['total_experience_months'] = $experience['total_months'];
+		$currently_employed = $experience['current'];
+
+		// --- F. Current employment -------------------------------------------
+		$data['employment'] = $this->employment( $post, $currently_employed );
+
+		// --- H. Declaration (signature is checked with the uploads) ----------
+		if ( '1' !== $this->scalar( $post, 'declaration_accept' ) ) {
+			$this->error( 'sqf-declaration_accept', 'Tick the box to accept the declaration.' );
+		}
+		$typed = $this->collapse( $this->scalar( $post, 'typed_name' ) );
+		if ( '' === $typed || ! isset( $data['full_name'] ) || mb_strtolower( $typed ) !== mb_strtolower( $data['full_name'] ) ) {
+			$this->error( 'sqf-typed_name', 'Type your full name exactly as entered above.' );
+		}
+		$data['declaration'] = array(
+			'version'    => SQF_Config::DECLARATION_VERSION,
+			'text'       => SQF_Config::DECLARATION_TEXT,
+			'accepted'   => true,
+			'typed_name' => $typed,
+		);
+		$data['talent_pool_consent'] = '1' === $this->scalar( $post, 'talent_pool' );
+
+		return array(
+			'errors' => $this->errors,
+			'data'   => $data,
+			'job'    => $job,
+		);
+	}
+
+	// ------------------------------------------------------------------------
+	// Sections
+	// ------------------------------------------------------------------------
+
+	private function date_of_birth( array $post ) {
+		$raw  = $this->scalar( $post, 'dob' );
+		$date = self::parse_date( $raw );
+		if ( ! $date || $date >= $this->today ) {
+			$this->error( 'sqf-dob', 'Enter your date of birth as a real date, for example 15/08/1995.' );
+			return null;
+		}
+		$age = $date->diff( $this->today )->y;
+		if ( $age < SQF_Config::MIN_AGE || $age > SQF_Config::MAX_AGE ) {
+			$this->error( 'sqf-dob', 'You must be between 18 and 70 years old to apply.' );
+			return null;
+		}
+		return $date;
+	}
+
+	private function qualifications( array $post, $job, $dob ) {
+		$rows      = SQF_Config::qualification_rows();
+		$submitted = ( isset( $post['q'] ) && is_array( $post['q'] ) ) ? $post['q'] : array();
+		$bed_ctet  = $job ? $job['bed_ctet'] : 'optional';
+		$category  = $job ? $job['category'] : '';
+		$max_year  = (int) $this->today->format( 'Y' ) + 1;
+		$result    = array();
+		$years     = array();
+
+		foreach ( $rows as $key => $row ) {
+			if ( $row['teaching'] && 'hidden' === $bed_ctet ) {
+				continue; // Spec 6.2: discarded, never stored.
+			}
+			$required = false;
+			if ( 'class_x' === $key || 'class_xii' === $key ) {
+				$required = true;
+			} elseif ( 'graduation' === $key ) {
+				$required = ( 'academic' === $category );
+			} elseif ( 'post_graduation' === $key ) {
+				$required = $job && ! empty( $job['pg_required'] );
+			} elseif ( $row['teaching'] ) {
+				$required = ( 'required' === $bed_ctet );
+			}
+
+			$input  = ( isset( $submitted[ $key ] ) && is_array( $submitted[ $key ] ) ) ? $submitted[ $key ] : array();
+			$parsed = $this->qualification_row(
+				$input,
+				'sqf-q-' . $key,
+				$row['label'],
+				$row['fixed_name'],
+				$required,
+				'class_x' !== $key,
+				$max_year
+			);
+			if ( $parsed ) {
+				$parsed['level'] = $key;
+				$result[]        = $parsed;
+				if ( isset( $parsed['passing_year'] ) ) {
+					$years[ $key ] = $parsed['passing_year'];
+				}
+			}
+		}
+
+		// Additional qualifications.
+		$additional = ( isset( $post['qa'] ) && is_array( $post['qa'] ) ) ? $post['qa'] : array();
+		$filled     = 0;
+		foreach ( $additional as $index => $input ) {
+			if ( ! is_int( $index ) && ! ctype_digit( (string) $index ) ) {
+				continue;
+			}
+			$index = (int) $index;
+			if ( $index >= SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS || ! is_array( $input ) ) {
+				if ( is_array( $input ) && $this->row_has_values( $input, array( 'name', 'board', 'year', 'grade', 'subjects' ) ) ) {
+					$this->error( 'sqf-qa-' . ( SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS - 1 ) . '-name', 'You can add up to 5 additional qualifications.' );
+				}
+				continue;
+			}
+			$parsed = $this->qualification_row( $input, 'sqf-qa-' . $index, 'additional qualification ' . ( $index + 1 ), null, false, true, $max_year );
+			if ( $parsed ) {
+				$parsed['level'] = 'additional';
+				$result[]        = $parsed;
+				++$filled;
+			}
+		}
+
+		// Spec 6.3 cross-row checks (only when both years are valid).
+		$order = array(
+			array( 'class_xii', 'class_x', true ),
+			array( 'graduation', 'class_xii', false ),
+			array( 'post_graduation', 'graduation', false ),
+		);
+		foreach ( $order as list( $later, $earlier, $strict ) ) {
+			if ( isset( $years[ $later ], $years[ $earlier ] ) ) {
+				$bad = $strict ? $years[ $later ] <= $years[ $earlier ] : $years[ $later ] < $years[ $earlier ];
+				if ( $bad ) {
+					$label_later   = $rows[ $later ]['label'];
+					$label_earlier = $rows[ $earlier ]['label'];
+					$message       = $strict
+						? "The passing year for {$label_later} must be later than {$label_earlier}."
+						: "The passing year for {$label_later} cannot be earlier than {$label_earlier}.";
+					$this->error( 'sqf-q-' . $later . '-year', $message );
+				}
+			}
+		}
+		if ( $dob && isset( $years['class_x'] ) && $years['class_x'] < (int) $dob->format( 'Y' ) + 13 ) {
+			$this->error( 'sqf-q-class_x-year', 'The passing year for Class X must be at least 13 years after your year of birth.' );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * @return array<string, mixed>|null Parsed row, or null when the row is empty.
+	 */
+	private function qualification_row( array $input, $id, $label, $fixed_name, $required, $subjects_required, $max_year ) {
+		$fields = array( 'name', 'board', 'year', 'grade', 'subjects' );
+		if ( null !== $fixed_name ) {
+			$fields = array( 'board', 'year', 'grade', 'subjects' );
+		}
+		if ( ! $this->row_has_values( $input, $fields ) ) {
+			if ( $required ) {
+				$this->error( $id . '-' . ( null === $fixed_name ? 'name' : 'board' ), "Enter your {$label} details." );
+			}
+			return null;
+		}
+
+		$row = array();
+		if ( null === $fixed_name ) {
+			$row['qualification'] = $this->text( $input, 'name', $id . '-name', 1, 140, "Enter the qualification or degree for {$label}." );
+		} else {
+			$row['qualification'] = $fixed_name;
+		}
+		$row['board_institute_university'] = $this->text( $input, 'board', $id . '-board', 1, 140, "Enter the board, institute or university for {$label}." );
+
+		$year = $this->scalar( $input, 'year' );
+		if ( '' === $year ) {
+			$this->error( $id . '-year', "Enter the passing year for {$label}." );
+		} elseif ( ! preg_match( '/^[0-9]{4}$/', $year ) || (int) $year < 1950 || (int) $year > $max_year ) {
+			$this->error( $id . '-year', "Enter a passing year between 1950 and {$max_year}." );
+		} else {
+			$row['passing_year'] = (int) $year;
+		}
+
+		$grade = $this->collapse( $this->scalar( $input, 'grade' ) );
+		if ( '' === $grade ) {
+			$this->error( $id . '-grade', "Enter the percentage or grade for {$label}." );
+		} elseif ( ! self::valid_grade( $grade ) ) {
+			$this->error( $id . '-grade', 'Enter a percentage (0–100), a CGPA such as 8.2/10, or a grade.' );
+		} else {
+			$row['percentage_grade'] = $grade;
+		}
+
+		$row['subjects'] = $this->text(
+			$input,
+			'subjects',
+			$id . '-subjects',
+			$subjects_required ? 1 : 0,
+			500,
+			"Enter the subjects for {$label}.",
+			true
+		);
+		return $row;
+	}
+
+	private function experience( array $post, $dob ) {
+		$fresher = '1' === $this->scalar( $post, 'fresher' );
+		$rows_in = ( isset( $post['exp'] ) && is_array( $post['exp'] ) ) ? $post['exp'] : array();
+		$fields  = array( 'designation', 'organisation', 'post_held', 'from', 'to' );
+		$now     = $this->today->modify( 'first day of this month' );
+		$min     = $dob ? $dob->modify( '+14 years' )->modify( 'first day of this month' ) : null;
+
+		$rows          = array();
+		$current_count = 0;
+		$total         = 0;
+
+		foreach ( $rows_in as $index => $input ) {
+			if ( ! is_array( $input ) || ( ! is_int( $index ) && ! ctype_digit( (string) $index ) ) ) {
+				continue;
+			}
+			$index = (int) $index;
+			if ( ! $this->row_has_values( $input, $fields ) ) {
+				continue;
+			}
+			$n  = $index + 1;
+			$id = 'sqf-exp-' . $index;
+			if ( $index >= SQF_Config::MAX_EXPERIENCE_ROWS ) {
+				$this->error( 'sqf-exp-' . ( SQF_Config::MAX_EXPERIENCE_ROWS - 1 ) . '-designation', 'You can add up to 10 jobs.' );
+				continue;
+			}
+			if ( $fresher ) {
+				continue; // Reported once below.
+			}
+
+			$row = array(
+				'designation'  => $this->text( $input, 'designation', $id . '-designation', 1, 140, "Enter the designation for experience {$n}." ),
+				'organisation' => $this->text( $input, 'organisation', $id . '-organisation', 1, 140, "Enter the organisation for experience {$n}." ),
+				'post_held'    => $this->text( $input, 'post_held', $id . '-post_held', 1, 140, "Enter the post held for experience {$n}." ),
+			);
+			$current = '1' === $this->scalar( $input, 'current' );
+			if ( $current ) {
+				++$current_count;
+			}
+
+			$from_raw = $this->scalar( $input, 'from' );
+			$from     = self::parse_month( $from_raw );
+			$to_raw   = $this->scalar( $input, 'to' );
+			$to       = $current ? $now : self::parse_month( $to_raw );
+			$dates_ok = true;
+
+			if ( '' === $from_raw ) {
+				$this->error( $id . '-from', "Enter the start month for experience {$n}." );
+				$dates_ok = false;
+			} elseif ( ! $from || $from > $now ) {
+				$this->error( $id . '-from', "Experience {$n}: enter a real start month that is not in the future, for example 2021-06." );
+				$dates_ok = false;
+			} elseif ( $min && $from < $min ) {
+				$this->error( $id . '-from', "Experience {$n}: the start month must be after your 14th birthday." );
+				$dates_ok = false;
+			}
+			if ( ! $current ) {
+				if ( '' === $to_raw ) {
+					$this->error( $id . '-to', "Enter the end month for experience {$n}, or tick \"I currently work here\"." );
+					$dates_ok = false;
+				} elseif ( ! $to || $to > $now ) {
+					$this->error( $id . '-to', "Experience {$n}: the end date must be after the start date and not in the future." );
+					$dates_ok = false;
+				}
+			}
+			if ( $dates_ok && $to < $from ) {
+				$this->error( $id . '-to', "Experience {$n}: the end date must be after the start date and not in the future." );
+				$dates_ok = false;
+			}
+
+			if ( $dates_ok ) {
+				$months              = self::months_inclusive( $from, $to );
+				$row['from']         = $from->format( 'Y-m' );
+				$row['to']           = $current ? null : $to->format( 'Y-m' );
+				$row['current']      = $current;
+				$row['total_months'] = $months;
+				$row['total']        = self::format_months( $months );
+				$total              += $months;
+			}
+			$rows[] = $row;
+		}
+
+		$any_filled = false;
+		foreach ( $rows_in as $input ) {
+			if ( is_array( $input ) && $this->row_has_values( $input, $fields ) ) {
+				$any_filled = true;
+				break;
+			}
+		}
+		if ( $fresher && $any_filled ) {
+			$this->error( 'sqf-fresher', 'Untick "I am a fresher" or remove your work experience.' );
+		} elseif ( ! $fresher && ! $any_filled ) {
+			$this->error( 'sqf-fresher', 'Add your work experience, or tick "I am a fresher".' );
+		}
+		if ( $current_count > 1 ) {
+			$this->error( 'sqf-exp-0-current', 'Only one job can be marked as your current job.' );
+		}
+
+		return array(
+			'fresher'      => $fresher,
+			'rows'         => $fresher ? array() : $rows,
+			'total_months' => $fresher ? 0 : $total,
+			'current'      => ! $fresher && $current_count > 0,
+		);
+	}
+
+	private function employment( array $post, $currently_employed ) {
+		$result = array();
+		$money  = function ( $key, $id, $required, $label ) use ( $post, &$result ) {
+			$raw = str_replace( array( ',', ' ' ), '', $this->scalar( $post, $key ) );
+			if ( '' === $raw ) {
+				if ( $required ) {
+					$this->error( $id, "Enter your {$label} in rupees per year." );
+				}
+				return;
+			}
+			if ( ! preg_match( '/^[0-9]{1,9}$/', $raw ) || (int) $raw > 100000000 ) {
+				$this->error( $id, "Enter your {$label} as a whole number of rupees per year, for example 450000." );
+				return;
+			}
+			$result[ $key ] = (int) $raw;
+		};
+		$money( 'current_ctc', 'sqf-current_ctc', $currently_employed, 'current CTC' );
+		$money( 'expected_ctc', 'sqf-expected_ctc', true, 'expected CTC' );
+
+		$notice = $this->scalar( $post, 'notice_period' );
+		if ( '' === $notice ) {
+			if ( $currently_employed ) {
+				$this->error( 'sqf-notice_period', 'Select your notice period.' );
+			}
+		} elseif ( in_array( $notice, SQF_Config::notice_periods(), true ) ) {
+			$result['notice_period'] = $notice;
+		} else {
+			$this->error( 'sqf-notice_period', 'Select your notice period.' );
+		}
+		return $result;
+	}
+
+	// ------------------------------------------------------------------------
+	// Field helpers
+	// ------------------------------------------------------------------------
+
+	private function error( $id, $message ) {
+		if ( ! isset( $this->errors[ $id ] ) ) {
+			$this->errors[ $id ] = $message;
+		}
+	}
+
+	/** A single string value, or '' for missing/array values. */
+	private function scalar( array $source, $key ) {
+		if ( ! isset( $source[ $key ] ) || ! is_string( $source[ $key ] ) ) {
+			return '';
+		}
+		return trim( $source[ $key ] );
+	}
+
+	private function collapse( $value ) {
+		return trim( preg_replace( '/\s+/u', ' ', $value ) ?? '' );
+	}
+
+	private function row_has_values( array $input, array $fields ) {
+		foreach ( $fields as $field ) {
+			if ( '' !== $this->scalar( $input, $field ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Free text: no control characters, no HTML angle brackets, valid UTF-8,
+	 * length in characters.
+	 */
+	private function text( array $source, $key, $id, $min, $max, $message, $multiline = false ) {
+		$value = $this->scalar( $source, $key );
+		if ( ! self::safe_text( $value, $multiline ) ) {
+			$this->error( $id, $message ); // Checked before whitespace is collapsed.
+			return null;
+		}
+		if ( ! $multiline ) {
+			$value = $this->collapse( $value );
+		} else {
+			$value = str_replace( "\r\n", "\n", $value );
+		}
+		$length = mb_strlen( $value, 'UTF-8' );
+		if ( '' === $value && 0 === $min ) {
+			return '';
+		}
+		if ( ! self::safe_text( $value, $multiline ) || $length < $min || $length > $max ) {
+			if ( '' !== $value && $length > $max ) {
+				$message = rtrim( $message, '.' ) . " (maximum {$max} characters).";
+			}
+			$this->error( $id, $message );
+			return null;
+		}
+		return $value;
+	}
+
+	private function person_name( array $source, $key, $id, $message ) {
+		$raw   = $this->scalar( $source, $key );
+		$value = $this->collapse( $raw );
+		$len   = mb_strlen( $value, 'UTF-8' );
+		if (
+			! self::safe_text( $raw )
+			|| $len < 2 || $len > 140
+			|| ! mb_check_encoding( $value, 'UTF-8' )
+			|| ! preg_match( "/^[\\p{L}\\p{M}][\\p{L}\\p{M} .'\\-]*$/u", $value )
+		) {
+			$this->error( $id, $message );
+			return null;
+		}
+		return $value;
+	}
+
+	private function email( $value ) {
+		if ( strlen( $value ) > 254 || ! preg_match( '/^([^@\s<>]{1,64})@([^@\s.<>]+(?:\.[^@\s.<>]+)+)$/', $value, $m ) ) {
+			return null;
+		}
+		$email = $m[1] . '@' . strtolower( $m[2] );
+		if ( function_exists( 'is_email' ) && ! is_email( $email ) ) {
+			return null;
+		}
+		return $email;
+	}
+
+	// ------------------------------------------------------------------------
+	// Static helpers (unit-tested directly)
+	// ------------------------------------------------------------------------
+
+	public static function safe_text( $value, $multiline = false ) {
+		if ( ! mb_check_encoding( $value, 'UTF-8' ) ) {
+			return false;
+		}
+		$control = $multiline ? '/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/' : '/[\x00-\x1F\x7F]/';
+		if ( preg_match( $control, $value ) ) {
+			return false;
+		}
+		return false === strpbrk( $value, '<>' );
+	}
+
+	/** Accepts YYYY-MM-DD, DD/MM/YYYY or DD-MM-YYYY; rejects impossible dates. */
+	public static function parse_date( $raw ) {
+		if ( preg_match( '/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/', $raw, $m ) ) {
+			list( , $y, $mo, $d ) = $m;
+		} elseif ( preg_match( '#^([0-9]{1,2})[/-]([0-9]{1,2})[/-]([0-9]{4})$#', $raw, $m ) ) {
+			list( , $d, $mo, $y ) = $m;
+		} else {
+			return null;
+		}
+		if ( ! checkdate( (int) $mo, (int) $d, (int) $y ) ) {
+			return null;
+		}
+		return new DateTimeImmutable( sprintf( '%04d-%02d-%02d', $y, $mo, $d ), new DateTimeZone( SQF_Config::TIMEZONE ) );
+	}
+
+	/** Accepts YYYY-MM or MM/YYYY; returns the first day of that month. */
+	public static function parse_month( $raw ) {
+		if ( preg_match( '/^([0-9]{4})-([0-9]{2})$/', $raw, $m ) ) {
+			list( , $y, $mo ) = $m;
+		} elseif ( preg_match( '#^([0-9]{1,2})[/-]([0-9]{4})$#', $raw, $m ) ) {
+			list( , $mo, $y ) = $m;
+		} else {
+			return null;
+		}
+		if ( (int) $mo < 1 || (int) $mo > 12 || (int) $y < 1950 ) {
+			return null;
+		}
+		return new DateTimeImmutable( sprintf( '%04d-%02d-01', $y, $mo ), new DateTimeZone( SQF_Config::TIMEZONE ) );
+	}
+
+	/** Both months count: Jan–Jan is 1 month, Jan–Dec is 12. */
+	public static function months_inclusive( DateTimeImmutable $from, DateTimeImmutable $to ) {
+		return ( (int) $to->format( 'Y' ) - (int) $from->format( 'Y' ) ) * 12
+			+ ( (int) $to->format( 'n' ) - (int) $from->format( 'n' ) ) + 1;
+	}
+
+	public static function format_months( $months ) {
+		$years = intdiv( $months, 12 );
+		$rest  = $months % 12;
+		$parts = array();
+		if ( $years ) {
+			$parts[] = $years . ( 1 === $years ? ' year' : ' years' );
+		}
+		if ( $rest || ! $years ) {
+			$parts[] = $rest . ( 1 === $rest ? ' month' : ' months' );
+		}
+		return implode( ' ', $parts );
+	}
+
+	/** Percentage 0–100, CGPA x/y with x ≤ y, or grade/result text. */
+	public static function valid_grade( $grade ) {
+		if ( mb_strlen( $grade, 'UTF-8' ) > 32 ) {
+			return false;
+		}
+		if ( preg_match( '/^([0-9]{1,3}(?:\.[0-9]{1,2})?)\s*%?$/', $grade, $m ) ) {
+			return (float) $m[1] <= 100;
+		}
+		if ( preg_match( '#^([0-9]{1,2}(?:\.[0-9]{1,2})?)\s*/\s*([0-9]{1,2}(?:\.[0-9]{1,2})?)$#', $grade, $m ) ) {
+			return (float) $m[2] > 0 && (float) $m[1] <= (float) $m[2];
+		}
+		return (bool) preg_match( '#^(?=.*[A-Za-z])[A-Za-z0-9+\-./ ]{1,32}$#', $grade );
+	}
+}

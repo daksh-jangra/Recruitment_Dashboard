@@ -1,0 +1,651 @@
+<?php
+/**
+ * WordPress integration: request handling and form rendering.
+ *
+ * The form posts back to its own page (?sqf_submit=1). The request is handled
+ * on `template_redirect`, before any output:
+ *   - errors: the page renders again with messages and typed values, in the
+ *     same request (nothing about a failed attempt is stored);
+ *   - success: the submission is written to the outbox and the browser is
+ *     redirected to a confirmation URL (Post/Redirect/Get).
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class SQF_Form {
+
+	const SHORTCODE = 'sqf_application_form';
+
+	/** @var array<string, mixed> */
+	private static $state = array(
+		'errors'    => array(),
+		'values'    => array(),
+		'token'     => null,
+		'submitted' => false,
+	);
+
+	public static function init() {
+		add_shortcode( self::SHORTCODE, array( __CLASS__, 'shortcode' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'handle_request' ) );
+		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
+	}
+
+	private static function page_has_form() {
+		if ( ! is_singular() ) {
+			return false;
+		}
+		$post = get_post();
+		return $post && has_shortcode( $post->post_content, self::SHORTCODE );
+	}
+
+	public static function enqueue_assets() {
+		if ( ! self::page_has_form() ) {
+			return;
+		}
+		wp_enqueue_style( 'sqf-form', plugins_url( 'assets/sqf-form.css', SQF_PLUGIN_FILE ), array(), SQF_PLUGIN_VERSION );
+		wp_enqueue_script( 'sqf-form', plugins_url( 'assets/sqf-form.js', SQF_PLUGIN_FILE ), array(), SQF_PLUGIN_VERSION, array( 'in_footer' => true ) );
+	}
+
+	private static function token_key() {
+		return wp_salt( 'nonce' ) . '|sqf-application-form';
+	}
+
+	private static function now_utc() {
+		return new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) );
+	}
+
+	private static function trusted_proxies() {
+		return ( defined( 'SQF_TRUSTED_PROXIES' ) && is_array( SQF_TRUSTED_PROXIES ) ) ? SQF_TRUSTED_PROXIES : array();
+	}
+
+	// ------------------------------------------------------------------------
+	// Request handling
+	// ------------------------------------------------------------------------
+
+	public static function handle_request() {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : 'GET';
+		if ( 'POST' !== $method || ! isset( $_GET['sqf_submit'] ) || ! self::page_has_form() ) { // phpcs:ignore WordPress.Security.NonceVerification
+			if ( self::page_has_form() ) {
+				nocache_headers(); // Each visitor needs their own form token.
+			}
+			return;
+		}
+		nocache_headers();
+		self::$state['submitted'] = true;
+
+		// PHP discards the whole body when it exceeds post_max_size.
+		$length = isset( $_SERVER['CONTENT_LENGTH'] ) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+		if ( empty( $_POST ) && empty( $_FILES ) && $length > 0 ) { // phpcs:ignore WordPress.Security.NonceVerification
+			self::$state['errors'] = array( 'sqf-documents' => 'Your files are too large in total. Upload files totalling no more than 20 MB.' );
+			SQF_Security::log( 'rejected', array( 'code' => 'post_too_large' ) );
+			return;
+		}
+
+		$post                  = wp_unslash( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification -- signed token below.
+		self::$state['values'] = is_array( $post ) ? $post : array();
+
+		// Honeypot: pretend success, store nothing.
+		if ( ! empty( $post['website'] ) ) {
+			SQF_Security::log( 'rejected', array( 'code' => 'honeypot' ) );
+			self::redirect_done( 'ok' );
+		}
+
+		$now   = time();
+		$check = SQF_Security::verify_token( isset( $post['sqf_token'] ) ? $post['sqf_token'] : '', self::token_key(), $now, SQF_Config::TOKEN_LIFETIME );
+		if ( ! $check['ok'] ) {
+			self::$state['errors'] = array( 'sqf-form' => 'This form has expired. Check your details, re-select your files and submit again.' );
+			SQF_Security::log( 'rejected', array( 'code' => 'token_' . $check['reason'] ) );
+			return;
+		}
+		$uuid = $check['uuid'];
+		self::$state['token'] = $post['sqf_token']; // Re-use the same token (same UUID) on re-render.
+
+		$ip = SQF_Security::client_ip( $_SERVER, self::trusted_proxies() );
+		if ( null === $ip ) {
+			self::server_error( 'no_client_ip', $uuid );
+			return;
+		}
+		$rate_key = 'sqf_rl_' . substr( hash_hmac( 'sha256', $ip, self::token_key() ), 0, 32 );
+		$count    = (int) get_transient( $rate_key );
+		if ( $count >= SQF_Config::RATE_LIMIT_MAX ) {
+			self::$state['errors'] = array( 'sqf-form' => 'Too many attempts. Please wait 15 minutes and try again.' );
+			SQF_Security::log( 'rejected', array( 'code' => 'rate_limited', 'uuid' => $uuid ) );
+			return;
+		}
+
+		$now_utc   = self::now_utc();
+		$validator = new SQF_Validator( $now_utc->setTimezone( new DateTimeZone( SQF_Config::TIMEZONE ) ) );
+		$result    = $validator->validate( self::$state['values'] );
+		$uploads   = new SQF_Uploads( true );
+		$files     = $uploads->validate( $_FILES, self::$state['values'], $result['job'] ); // phpcs:ignore WordPress.Security.NonceVerification
+
+		$errors = array_merge( $result['errors'], $files['errors'] );
+		if ( $errors ) {
+			self::$state['errors'] = self::ordered_errors( $errors );
+			SQF_Security::log( 'rejected', array( 'code' => 'validation', 'uuid' => $uuid, 'errors' => array_keys( $errors ) ) );
+			return;
+		}
+
+		$record                 = $result['data'];
+		$record['submitted_ip'] = $ip;
+		$fingerprint            = hash_hmac(
+			'sha256',
+			mb_strtolower( $record['email'] ) . '|' . $record['job']['id'] . '|' . mb_strtolower( $record['full_name'] ),
+			self::token_key()
+		);
+		$mover = static function ( $from, $to ) use ( $files ) {
+			foreach ( $files['files'] as $file ) {
+				if ( $file['path'] === $from && isset( $file['source'] ) && 'drawn' === $file['source'] ) {
+					return @rename( $from, $to ); // phpcs:ignore -- our own temp file.
+				}
+			}
+			return move_uploaded_file( $from, $to );
+		};
+
+		try {
+			$outbox = new SQF_Outbox( defined( 'SQF_OUTBOX_DIR' ) ? SQF_OUTBOX_DIR : '', array( ABSPATH, isset( $_SERVER['DOCUMENT_ROOT'] ) ? (string) $_SERVER['DOCUMENT_ROOT'] : '' ) );
+			$stored = $outbox->store( $uuid, $fingerprint, $record, $files['files'], $mover, $now_utc );
+			if ( 'uuid_conflict' === $stored['status'] ) {
+				// A shared (e.g. cached) token was used by someone else: new UUID.
+				$uuid   = SQF_Security::uuid4();
+				$stored = $outbox->store( $uuid, $fingerprint, $record, $files['files'], $mover, $now_utc );
+			}
+		} catch ( SQF_Outbox_Exception $e ) {
+			self::server_error( $e->getMessage(), $uuid );
+			return;
+		} finally {
+			$uploads->cleanup();
+		}
+
+		if ( 'stored' !== $stored['status'] && 'duplicate' !== $stored['status'] ) {
+			self::server_error( 'store_status_' . $stored['status'], $uuid );
+			return;
+		}
+
+		$meta = $stored['meta'];
+		if ( 'stored' === $stored['status'] ) {
+			set_transient( $rate_key, $count + 1, SQF_Config::RATE_LIMIT_WINDOW );
+			SQF_Security::log(
+				'accepted',
+				array(
+					'uuid'      => $uuid,
+					'reference' => $meta['reference'],
+					'job'       => $record['job']['id'],
+					'files'     => (string) count( $files['files'] ),
+				)
+			);
+		} else {
+			SQF_Security::log( 'duplicate', array( 'uuid' => $uuid, 'reference' => $meta['reference'] ) );
+		}
+
+		$done = bin2hex( random_bytes( 16 ) );
+		set_transient(
+			'sqf_done_' . $done,
+			array(
+				'reference'    => $meta['reference'],
+				'job_title'    => $meta['job_title'],
+				'submitted_at' => $meta['submitted_at'],
+			),
+			SQF_Config::CONFIRMATION_TTL
+		);
+		self::redirect_done( $done );
+	}
+
+	private static function server_error( $code, $uuid ) {
+		self::$state['errors'] = array( 'sqf-form' => 'We could not save your application. Nothing has been submitted. Please try again later.' );
+		SQF_Security::log( 'error', array( 'code' => $code, 'uuid' => $uuid ) );
+	}
+
+	private static function redirect_done( $token ) {
+		$url = add_query_arg( 'sqf_done', $token, get_permalink() );
+		wp_safe_redirect( $url, 303 );
+		exit;
+	}
+
+	/** Puts errors in form order (validator first, uploads after) — already ordered. */
+	private static function ordered_errors( array $errors ) {
+		$documents = array();
+		$signature = array();
+		$rest      = array();
+		foreach ( $errors as $id => $message ) {
+			if ( 0 === strpos( $id, 'sqf-doc_' ) || 'sqf-documents' === $id ) {
+				$documents[ $id ] = $message;
+			} elseif ( 'sqf-signature' === $id ) {
+				$signature[ $id ] = $message;
+			} else {
+				$rest[ $id ] = $message;
+			}
+		}
+		// Documents (section G) come before the declaration (section H).
+		$before = array();
+		$after  = array();
+		foreach ( $rest as $id => $message ) {
+			if ( in_array( $id, array( 'sqf-declaration_accept', 'sqf-typed_name', 'sqf-form' ), true ) ) {
+				$after[ $id ] = $message;
+			} else {
+				$before[ $id ] = $message;
+			}
+		}
+		$form = isset( $after['sqf-form'] ) ? array( 'sqf-form' => $after['sqf-form'] ) : array();
+		unset( $after['sqf-form'] );
+		return $form + $before + $documents + $after + $signature;
+	}
+
+	// ------------------------------------------------------------------------
+	// Rendering
+	// ------------------------------------------------------------------------
+
+	public static function shortcode() {
+		ob_start();
+		if ( isset( $_GET['sqf_done'] ) && ! self::$state['submitted'] ) { // phpcs:ignore WordPress.Security.NonceVerification
+			self::render_confirmation( (string) wp_unslash( $_GET['sqf_done'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
+		} else {
+			self::render_form();
+		}
+		return (string) ob_get_clean();
+	}
+
+	private static function render_confirmation( $token ) {
+		$data = null;
+		if ( preg_match( '/^[0-9a-f]{32}$/', $token ) ) {
+			$data = get_transient( 'sqf_done_' . $token );
+			delete_transient( 'sqf_done_' . $token ); // Shown once.
+		}
+		echo '<div class="sqf-apply sqf-confirmation" role="status">';
+		if ( is_array( $data ) && SQF_Security::is_reference( $data['reference'] ) ) {
+			$when = ( new DateTimeImmutable( $data['submitted_at'] ) )->setTimezone( new DateTimeZone( SQF_Config::TIMEZONE ) );
+			echo '<h2>Application submitted</h2>';
+			echo '<p>Thank you. We have received your application for <strong>' . esc_html( $data['job_title'] ) . '</strong>.</p>';
+			echo '<p class="sqf-reference">Your reference number is <strong>' . esc_html( $data['reference'] ) . '</strong>. Please keep it for any questions about your application.</p>';
+			echo '<p>Submitted on ' . esc_html( $when->format( 'j F Y' ) ) . ' at ' . esc_html( $when->format( 'H:i' ) ) . ' IST.</p>';
+			echo '<p>Our HR team will review your application. If you are shortlisted, we will contact you using the email address or mobile number you provided.</p>';
+		} else {
+			echo '<h2>Your application has been submitted</h2>';
+			echo '<p>If you need your reference number, please check the confirmation page you saw after submitting.</p>';
+		}
+		echo '</div>';
+	}
+
+	private static function render_form() {
+		$errors = self::$state['errors'];
+		$v      = self::$state['values'];
+		$token  = self::$state['token'] ?: SQF_Security::issue_token( self::token_key(), time() );
+		$jobs   = SQF_Config::open_jobs();
+		$job_id = isset( $v['job'] ) && is_string( $v['job'] ) ? $v['job']
+			: ( isset( $_GET['job'] ) ? sanitize_key( wp_unslash( $_GET['job'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification
+		$action = add_query_arg( 'sqf_submit', '1', get_permalink() );
+
+		echo '<div class="sqf-apply" id="sqf-form-top">';
+
+		if ( $errors ) {
+			$count = count( $errors );
+			echo '<div class="sqf-error-summary" role="alert" tabindex="-1" id="sqf-error-summary">';
+			echo '<h2>' . esc_html( 1 === $count ? 'There is 1 problem with your application' : "There are {$count} problems with your application" ) . '</h2><ul>';
+			foreach ( $errors as $id => $message ) {
+				$target = ( 'sqf-form' === $id ) ? 'sqf-form-top' : $id;
+				echo '<li><a href="#' . esc_attr( $target ) . '">' . esc_html( $message ) . '</a></li>';
+			}
+			echo '</ul>';
+			if ( self::$state['submitted'] ) {
+				echo '<p>Files are not kept after an error. Please select your documents and add your signature again.</p>';
+			}
+			echo '</div>';
+		} else {
+			echo '<div class="sqf-intro">';
+			echo '<h2>Before you start</h2>';
+			echo '<p>This takes about 15 minutes. You will need:</p><ul>';
+			echo '<li>your CV (PDF) and a recent photograph (JPG or PNG);</li>';
+			echo '<li>details of your education and work experience;</li>';
+			echo '<li>scans or photos of your mark sheets and certificates (PDF, JPG or PNG).</li></ul>';
+			echo '<p>Each file can be up to 5 MB, and all files together up to 20 MB. Do not upload your Aadhaar card or any document showing your Aadhaar number.</p>';
+			echo '</div>';
+		}
+
+		echo '<form class="sqf-form" method="post" enctype="multipart/form-data" novalidate action="' . esc_url( $action ) . '">';
+		echo '<input type="hidden" name="sqf_token" value="' . esc_attr( $token ) . '">';
+		echo '<div class="sqf-hp" aria-hidden="true"><label for="sqf-website">Leave this field empty</label><input type="text" id="sqf-website" name="website" tabindex="-1" autocomplete="off" value=""></div>';
+		echo '<p class="sqf-required-note">All fields marked (required) must be filled in.</p>';
+
+		// A. Position.
+		self::fieldset_open( 'Position' );
+		echo '<div class="sqf-field' . ( isset( $errors['sqf-job'] ) ? ' sqf-has-error' : '' ) . '">';
+		self::label( 'sqf-job', 'Position applied for', true );
+		self::error_text( 'sqf-job', $errors );
+		echo '<select id="sqf-job" name="job"' . self::described( 'sqf-job', $errors ) . ' required>';
+		echo '<option value="">Select a position</option>';
+		foreach ( $jobs as $id => $job ) {
+			echo '<option value="' . esc_attr( $id ) . '" data-category="' . esc_attr( $job['category'] ) . '" data-bed-ctet="' . esc_attr( $job['bed_ctet'] ) . '" data-pg="' . ( empty( $job['pg_required'] ) ? '0' : '1' ) . '"' . sqf_selected_attr( $job_id === $id ) . '>' . esc_html( $job['title'] ) . '</option>';
+		}
+		echo '</select></div>';
+		self::fieldset_close();
+
+		// B. Personal details.
+		self::fieldset_open( 'Personal details' );
+		self::input( 'full_name', 'Full name', $v, $errors, array( 'required' => true, 'autocomplete' => 'name', 'maxlength' => 140 ) );
+		self::input( 'dob', 'Date of birth', $v, $errors, array( 'required' => true, 'type' => 'date', 'autocomplete' => 'bday', 'hint' => 'For example 15/08/1995.' ) );
+		self::input( 'parent_name', "Father's / Husband's name", $v, $errors, array( 'required' => true, 'maxlength' => 140 ) );
+		self::input( 'mobile', 'Mobile number', $v, $errors, array( 'required' => true, 'type' => 'tel', 'autocomplete' => 'tel-national', 'hint' => '10-digit Indian mobile number.', 'maxlength' => 20 ) );
+		self::input( 'email', 'Email address', $v, $errors, array( 'required' => true, 'type' => 'email', 'autocomplete' => 'email', 'maxlength' => 254 ) );
+		self::input( 'email_confirm', 'Confirm email address', $v, $errors, array( 'required' => true, 'type' => 'email', 'autocomplete' => 'off', 'maxlength' => 254 ) );
+		self::fieldset_close();
+
+		// C. Address.
+		self::fieldset_open( 'Address' );
+		self::input( 'addr1', 'Address line 1', $v, $errors, array( 'required' => true, 'autocomplete' => 'address-line1', 'maxlength' => 200 ) );
+		self::input( 'addr2', 'Address line 2', $v, $errors, array( 'autocomplete' => 'address-line2', 'maxlength' => 200 ) );
+		self::input( 'city', 'City / town', $v, $errors, array( 'required' => true, 'autocomplete' => 'address-level2', 'maxlength' => 100 ) );
+		self::select( 'state', 'State / union territory', SQF_Config::states(), $v, $errors, true, 'address-level1' );
+		self::input( 'pin', 'PIN code', $v, $errors, array( 'required' => true, 'autocomplete' => 'postal-code', 'inputmode' => 'numeric', 'maxlength' => 6, 'pattern' => '[1-9][0-9]{5}', 'class' => 'sqf-short' ) );
+		self::fieldset_close();
+
+		// D. Qualifications.
+		self::fieldset_open( 'Educational qualifications', 'For each qualification give the board, institute or university, the passing year, and your percentage or grade (for example 78.4%, 8.2/10 or A1).' );
+		$q = ( isset( $v['q'] ) && is_array( $v['q'] ) ) ? $v['q'] : array();
+		foreach ( SQF_Config::qualification_rows() as $key => $row ) {
+			$req = array(
+				'class_x'         => 'always',
+				'class_xii'       => 'always',
+				'graduation'      => 'academic',
+				'post_graduation' => 'pg',
+				'bed'             => 'teaching',
+				'ctet'            => 'teaching',
+			)[ $key ];
+			self::qualification_row( 'q[' . $key . ']', 'sqf-q-' . $key, $row['label'], $row['fixed_name'], isset( $q[ $key ] ) && is_array( $q[ $key ] ) ? $q[ $key ] : array(), $errors, $req, $row['teaching'], 'class_x' !== $key );
+		}
+		$qa      = ( isset( $v['qa'] ) && is_array( $v['qa'] ) ) ? $v['qa'] : array();
+		$more_qa = false;
+		for ( $i = 1; $i < SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
+			if ( ! empty( array_filter( (array) ( $qa[ $i ] ?? array() ), 'is_string' ) ) ) {
+				$more_qa = $more_qa || '' !== implode( '', array_map( 'trim', array_filter( (array) $qa[ $i ], 'is_string' ) ) );
+			}
+		}
+		self::qualification_row( 'qa[0]', 'sqf-qa-0', 'Additional qualification 1', null, (array) ( $qa[0] ?? array() ), $errors, 'optional', false, true );
+		echo '<details class="sqf-more"' . ( $more_qa ? ' open' : '' ) . '><summary>Add more qualifications (up to 5)</summary>';
+		for ( $i = 1; $i < SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
+			self::qualification_row( 'qa[' . $i . ']', 'sqf-qa-' . $i, 'Additional qualification ' . ( $i + 1 ), null, (array) ( $qa[ $i ] ?? array() ), $errors, 'optional', false, true );
+		}
+		echo '</details>';
+		self::fieldset_close();
+
+		// E. Experience.
+		self::fieldset_open( 'Work experience', 'Enter months as YYYY-MM, for example 2021-06. Total experience is calculated for you.' );
+		self::checkbox( 'fresher', 'I am a fresher (no work experience)', $v, $errors );
+		$exp      = ( isset( $v['exp'] ) && is_array( $v['exp'] ) ) ? $v['exp'] : array();
+		$more_exp = false;
+		for ( $i = 3; $i < SQF_Config::MAX_EXPERIENCE_ROWS; $i++ ) {
+			if ( isset( $exp[ $i ] ) && is_array( $exp[ $i ] ) && '' !== implode( '', array_map( 'trim', array_filter( $exp[ $i ], 'is_string' ) ) ) ) {
+				$more_exp = true;
+			}
+		}
+		echo '<div class="sqf-experience">';
+		for ( $i = 0; $i < 3; $i++ ) {
+			self::experience_row( $i, (array) ( $exp[ $i ] ?? array() ), $errors );
+		}
+		echo '<details class="sqf-more"' . ( $more_exp ? ' open' : '' ) . '><summary>Add more jobs (up to 10)</summary>';
+		for ( $i = 3; $i < SQF_Config::MAX_EXPERIENCE_ROWS; $i++ ) {
+			self::experience_row( $i, (array) ( $exp[ $i ] ?? array() ), $errors );
+		}
+		echo '</details>';
+		echo '<p class="sqf-total" aria-live="polite" data-sqf-total></p>';
+		echo '</div>';
+		self::fieldset_close();
+
+		// F. Current employment.
+		self::fieldset_open( 'Salary and notice period' );
+		self::input( 'current_ctc', 'Current CTC (₹ per year)', $v, $errors, array( 'inputmode' => 'numeric', 'maxlength' => 12, 'hint' => 'Required if you are currently working. Whole rupees, for example 450000.', 'class' => 'sqf-short' ) );
+		self::input( 'expected_ctc', 'Expected CTC (₹ per year)', $v, $errors, array( 'required' => true, 'inputmode' => 'numeric', 'maxlength' => 12, 'class' => 'sqf-short' ) );
+		self::select( 'notice_period', 'Notice period', SQF_Config::notice_periods(), $v, $errors, false, 'off', 'Required if you are currently working.' );
+		self::fieldset_close();
+
+		// G. Documents.
+		self::fieldset_open( 'Documents', 'PDF, JPG or PNG only. Each file up to 5 MB; all files together up to 20 MB. Do not upload your Aadhaar card.' );
+		echo '<div id="sqf-documents" tabindex="-1">';
+		self::error_text( 'sqf-documents', $errors );
+		echo '</div>';
+		foreach ( SQF_Config::document_slots() as $slot => $config ) {
+			$inputs = SQF_Config::slot_inputs( $slot );
+			$req    = array(
+				'always'            => 'always',
+				'academic'          => 'academic',
+				'bed_ctet_required' => 'teaching',
+				'never'             => 'optional',
+			)[ $config['required'] ];
+			$teaching = ! empty( $config['teaching'] );
+			echo '<div class="sqf-doc-slot' . ( $teaching ? ' sqf-teaching' : '' ) . '">';
+			foreach ( $inputs as $n => $input ) {
+				$label = $config['label'] . ( count( $inputs ) > 1 ? ' — file ' . ( $n + 1 ) : '' );
+				self::file_input( $input, $label, $config['types'], $errors, 0 === $n ? $req : 'optional', $teaching && 0 === $n );
+			}
+			echo '</div>';
+		}
+		self::fieldset_close();
+
+		// H. Declaration and signature.
+		self::fieldset_open( 'Declaration' );
+		echo '<div class="sqf-declaration" id="sqf-declaration-text"><p>' . esc_html( SQF_Config::DECLARATION_TEXT ) . '</p><p class="sqf-version">Declaration version ' . esc_html( SQF_Config::DECLARATION_VERSION ) . '</p></div>';
+		self::checkbox( 'declaration_accept', 'I accept the declaration above (required)', $v, $errors );
+		self::input( 'typed_name', 'Type your full name', $v, $errors, array( 'required' => true, 'maxlength' => 140, 'autocomplete' => 'off', 'hint' => 'Exactly as you entered it in Personal details.' ) );
+		self::signature( $errors );
+		self::checkbox( 'talent_pool', SQF_Config::TALENT_POOL_TEXT . ' (optional)', $v, $errors );
+		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or longer only if you tick the box above. To ask for your data to be deleted, contact our HR team. <strong>(DRAFT — to be approved by HR.)</strong></p></div>';
+		self::fieldset_close();
+
+		echo '<div class="sqf-actions"><button type="submit" class="sqf-submit">Submit application</button></div>';
+		echo '<div class="sqf-live" aria-live="polite" data-sqf-live></div>';
+		echo '</form></div>';
+	}
+
+	// ------------------------------------------------------------------------
+	// Field helpers (all output escaped)
+	// ------------------------------------------------------------------------
+
+	private static function fieldset_open( $legend, $hint = '' ) {
+		echo '<fieldset class="sqf-section"><legend>' . esc_html( $legend ) . '</legend>';
+		if ( $hint ) {
+			echo '<p class="sqf-hint">' . esc_html( $hint ) . '</p>';
+		}
+	}
+
+	private static function fieldset_close() {
+		echo '</fieldset>';
+	}
+
+	/**
+	 * Required marker. $when: always | optional | academic | pg | teaching.
+	 */
+	private static function req_marker( $when ) {
+		$text = array(
+			'always'   => '(required)',
+			'optional' => '(optional)',
+			'academic' => '(required for academic posts)',
+			'pg'       => '(required for some posts)',
+			'teaching' => '(required for PGT/TGT posts)',
+		)[ $when ];
+		echo ' <span class="sqf-req" data-req="' . esc_attr( $when ) . '">' . esc_html( $text ) . '</span>';
+	}
+
+	private static function label( $id, $text, $required ) {
+		echo '<label for="' . esc_attr( $id ) . '">' . esc_html( $text );
+		self::req_marker( true === $required ? 'always' : ( false === $required ? 'optional' : $required ) );
+		echo '</label>';
+	}
+
+	private static function error_text( $id, array $errors ) {
+		if ( isset( $errors[ $id ] ) ) {
+			echo '<p class="sqf-error" id="' . esc_attr( $id ) . '-error"><span class="sqf-error-icon" aria-hidden="true">!</span> <span class="sqf-sr">Error: </span>' . esc_html( $errors[ $id ] ) . '</p>';
+		}
+	}
+
+	/** aria-describedby / aria-invalid attributes. */
+	private static function described( $id, array $errors, $has_hint = false ) {
+		$ids = array();
+		if ( $has_hint ) {
+			$ids[] = $id . '-hint';
+		}
+		if ( isset( $errors[ $id ] ) ) {
+			$ids[] = $id . '-error';
+		}
+		$out = $ids ? ' aria-describedby="' . esc_attr( implode( ' ', $ids ) ) . '"' : '';
+		return $out . ( isset( $errors[ $id ] ) ? ' aria-invalid="true"' : '' );
+	}
+
+	private static function value( array $source, $key ) {
+		return ( isset( $source[ $key ] ) && is_string( $source[ $key ] ) ) ? $source[ $key ] : '';
+	}
+
+	private static function input( $name, $label, array $values, array $errors, array $opts = array(), $id = null, $value = null ) {
+		$id       = $id ?: 'sqf-' . $name;
+		$required = isset( $opts['required'] ) ? $opts['required'] : false;
+		$hint     = isset( $opts['hint'] ) ? $opts['hint'] : '';
+		$value    = null === $value ? self::value( $values, $name ) : $value;
+		echo '<div class="sqf-field' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
+		self::label( $id, $label, $required );
+		if ( $hint ) {
+			echo '<p class="sqf-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( $hint ) . '</p>';
+		}
+		self::error_text( $id, $errors );
+		$attrs = '';
+		foreach ( array( 'autocomplete', 'inputmode', 'maxlength', 'pattern' ) as $attr ) {
+			if ( isset( $opts[ $attr ] ) ) {
+				$attrs .= ' ' . $attr . '="' . esc_attr( (string) $opts[ $attr ] ) . '"';
+			}
+		}
+		if ( true === $required ) {
+			$attrs .= ' required';
+		}
+		if ( ! empty( $opts['readonly'] ) ) {
+			$attrs .= ' readonly';
+		}
+		$class = isset( $opts['class'] ) ? ' class="' . esc_attr( $opts['class'] ) . '"' : '';
+		$type  = isset( $opts['type'] ) ? $opts['type'] : 'text';
+		echo '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"' . $class . $attrs . self::described( $id, $errors, (bool) $hint ) . '>';
+		echo '</div>';
+	}
+
+	private static function select( $name, $label, array $options, array $values, array $errors, $required, $autocomplete, $hint = '' ) {
+		$id      = 'sqf-' . $name;
+		$current = self::value( $values, $name );
+		echo '<div class="sqf-field' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
+		self::label( $id, $label, $required );
+		if ( $hint ) {
+			echo '<p class="sqf-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( $hint ) . '</p>';
+		}
+		self::error_text( $id, $errors );
+		echo '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" autocomplete="' . esc_attr( $autocomplete ) . '"' . ( $required ? ' required' : '' ) . self::described( $id, $errors, (bool) $hint ) . '>';
+		echo '<option value="">Select</option>';
+		foreach ( $options as $option ) {
+			echo '<option value="' . esc_attr( $option ) . '"' . sqf_selected_attr( $current === $option ) . '>' . esc_html( $option ) . '</option>';
+		}
+		echo '</select></div>';
+	}
+
+	private static function checkbox( $name, $label, array $values, array $errors, $id = null, $input_name = null, $checked = null ) {
+		$id      = $id ?: 'sqf-' . $name;
+		$checked = null === $checked ? ( '1' === self::value( $values, $name ) ) : $checked;
+		echo '<div class="sqf-field sqf-check' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
+		self::error_text( $id, $errors );
+		echo '<input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $input_name ?: $name ) . '" value="1"' . ( $checked ? ' checked' : '' ) . self::described( $id, $errors ) . '>';
+		echo '<label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>';
+		echo '</div>';
+	}
+
+	private static function qualification_row( $name, $id, $label, $fixed_name, array $values, array $errors, $req, $teaching, $subjects_required ) {
+		$classes = 'sqf-row sqf-qual' . ( $teaching ? ' sqf-teaching' : '' );
+		echo '<fieldset class="' . esc_attr( $classes ) . '" data-req="' . esc_attr( $req ) . '"><legend>' . esc_html( $label );
+		self::req_marker( $req );
+		if ( $teaching ) {
+			echo ' <span class="sqf-teaching-note">Only for teaching posts</span>';
+		}
+		echo '</legend><div class="sqf-grid">';
+		$v = $values;
+		if ( null === $fixed_name ) {
+			self::sub_input( $name, 'name', $id, 'Qualification / degree', $v, $errors, array( 'maxlength' => 140 ) );
+		}
+		self::sub_input( $name, 'board', $id, 'Board / institute / university', $v, $errors, array( 'maxlength' => 140 ) );
+		self::sub_input( $name, 'year', $id, 'Passing year', $v, $errors, array( 'inputmode' => 'numeric', 'maxlength' => 4, 'class' => 'sqf-short' ) );
+		self::sub_input( $name, 'grade', $id, 'Percentage / grade', $v, $errors, array( 'maxlength' => 32, 'class' => 'sqf-short' ) );
+		$sid = $id . '-subjects';
+		echo '<div class="sqf-field sqf-wide' . ( isset( $errors[ $sid ] ) ? ' sqf-has-error' : '' ) . '">';
+		echo '<label for="' . esc_attr( $sid ) . '">Subjects' . ( $subjects_required ? '' : ' <span class="sqf-req">(optional)</span>' ) . '</label>';
+		self::error_text( $sid, $errors );
+		echo '<textarea id="' . esc_attr( $sid ) . '" name="' . esc_attr( $name . '[subjects]' ) . '" rows="2" maxlength="500"' . self::described( $sid, $errors ) . '>' . esc_textarea( self::value( $v, 'subjects' ) ) . '</textarea></div>';
+		echo '</div></fieldset>';
+	}
+
+	private static function sub_input( $name, $key, $row_id, $label, array $values, array $errors, array $opts ) {
+		$id = $row_id . '-' . $key;
+		echo '<div class="sqf-field' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
+		echo '<label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>';
+		self::error_text( $id, $errors );
+		$attrs = '';
+		foreach ( array( 'inputmode', 'maxlength', 'placeholder' ) as $attr ) {
+			if ( isset( $opts[ $attr ] ) ) {
+				$attrs .= ' ' . $attr . '="' . esc_attr( (string) $opts[ $attr ] ) . '"';
+			}
+		}
+		$type  = isset( $opts['type'] ) ? $opts['type'] : 'text';
+		$class = isset( $opts['class'] ) ? ' class="' . esc_attr( $opts['class'] ) . '"' : '';
+		echo '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name . '[' . $key . ']' ) . '" value="' . esc_attr( self::value( $values, $key ) ) . '"' . $class . $attrs . self::described( $id, $errors ) . '>';
+		echo '</div>';
+	}
+
+	private static function experience_row( $i, array $values, array $errors ) {
+		$id   = 'sqf-exp-' . $i;
+		$name = 'exp[' . $i . ']';
+		echo '<fieldset class="sqf-row sqf-exp" data-sqf-exp><legend>Experience ' . ( $i + 1 ) . '</legend><div class="sqf-grid">';
+		self::sub_input( $name, 'designation', $id, 'Designation', $values, $errors, array( 'maxlength' => 140 ) );
+		self::sub_input( $name, 'organisation', $id, 'Organisation', $values, $errors, array( 'maxlength' => 140 ) );
+		self::sub_input( $name, 'post_held', $id, 'Post held', $values, $errors, array( 'maxlength' => 140 ) );
+		self::sub_input( $name, 'from', $id, 'From (YYYY-MM)', $values, $errors, array( 'type' => 'month', 'maxlength' => 7, 'class' => 'sqf-short' ) );
+		self::sub_input( $name, 'to', $id, 'To (YYYY-MM)', $values, $errors, array( 'type' => 'month', 'maxlength' => 7, 'class' => 'sqf-short' ) );
+		echo '</div>';
+		self::checkbox( 'current', 'I currently work here', array(), $errors, $id . '-current', $name . '[current]', '1' === self::value( $values, 'current' ) );
+		echo '<p class="sqf-row-total" data-sqf-row-total aria-live="polite"></p>';
+		echo '</fieldset>';
+	}
+
+	private static function file_input( $name, $label, array $types, array $errors, $req, $teaching_note ) {
+		$id     = 'sqf-' . $name;
+		$accept = array();
+		foreach ( $types as $type ) {
+			$accept = array_merge( $accept, 'pdf' === $type ? array( '.pdf', 'application/pdf' ) : ( 'png' === $type ? array( '.png', 'image/png' ) : array( '.jpg', '.jpeg', 'image/jpeg' ) ) );
+		}
+		$hint = implode( ', ', array_map( 'strtoupper', $types ) ) . ', up to 5 MB.';
+		echo '<div class="sqf-field' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
+		self::label( $id, $label, 'always' === $req ? true : ( 'optional' === $req ? false : $req ) );
+		if ( $teaching_note ) {
+			echo ' <span class="sqf-teaching-note">Only for teaching posts</span>';
+		}
+		echo '<p class="sqf-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( $hint ) . '</p>';
+		self::error_text( $id, $errors );
+		echo '<input type="file" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" accept="' . esc_attr( implode( ',', $accept ) ) . '" data-max-bytes="' . esc_attr( (string) SQF_Config::MAX_FILE_BYTES ) . '"' . self::described( $id, $errors, true ) . '>';
+		echo '<p class="sqf-file-msg" data-sqf-file-msg aria-live="polite"></p>';
+		echo '</div>';
+	}
+
+	private static function signature( array $errors ) {
+		$id = 'sqf-signature';
+		echo '<fieldset class="sqf-row sqf-signature' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '" id="' . esc_attr( $id ) . '" tabindex="-1"><legend>Signature';
+		self::req_marker( 'always' );
+		echo '</legend>';
+		self::error_text( $id, $errors );
+		echo '<div class="sqf-sig-draw" hidden data-sqf-sig-draw>';
+		echo '<p class="sqf-hint" id="sqf-sig-draw-hint">Sign in the box with your finger or mouse. If you cannot draw, choose "Upload an image instead".</p>';
+		echo '<canvas class="sqf-sig-canvas" width="600" height="200" role="img" aria-label="Signature drawing area" aria-describedby="sqf-sig-draw-hint" data-sqf-sig-canvas></canvas>';
+		echo '<input type="hidden" name="sig_data" value="" data-sqf-sig-data>';
+		echo '<div class="sqf-sig-buttons"><button type="button" class="sqf-secondary" data-sqf-sig-clear>Clear signature</button> <button type="button" class="sqf-link" data-sqf-sig-to-upload>Upload an image instead</button></div>';
+		echo '</div>';
+		echo '<div class="sqf-sig-upload" data-sqf-sig-upload>';
+		echo '<label for="sqf-sig_file">Upload a photo or scan of your signature on white paper</label>';
+		echo '<p class="sqf-hint" id="sqf-sig_file-hint">JPG or PNG, up to 5 MB.</p>';
+		echo '<input type="file" id="sqf-sig_file" name="sig_file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" data-max-bytes="' . esc_attr( (string) SQF_Config::MAX_FILE_BYTES ) . '" aria-describedby="sqf-sig_file-hint' . ( isset( $errors[ $id ] ) ? ' ' . esc_attr( $id ) . '-error' : '' ) . '">';
+		echo '<p class="sqf-file-msg" data-sqf-file-msg aria-live="polite"></p>';
+		echo '<button type="button" class="sqf-link" hidden data-sqf-sig-to-draw>Draw my signature instead</button>';
+		echo '</div></fieldset>';
+	}
+}
+
+/** ' selected' attribute helper (WordPress's selected() echoes by default). */
+function sqf_selected_attr( $is_selected ) {
+	return $is_selected ? ' selected' : '';
+}
