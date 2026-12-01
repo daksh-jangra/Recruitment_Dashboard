@@ -85,3 +85,14 @@ docker compose down -v                                      # stop and delete al
 - No Divi yet; the form's styling will be checked against Divi once the theme
   files are added under `themes/`.
 - No mail server; WordPress emails are not sent locally.
+
+## Troubleshooting
+
+**"The 'sqf-application-form' plugin could not be found" after switching git
+branches.** Docker Desktop keeps pointing at the plugin and test folders as
+they were before the switch, so they look empty inside the container.
+Recreate the WordPress container (the database and outbox are kept):
+
+```bash
+cd local-wp && docker compose up -d --force-recreate --wait wordpress
+```

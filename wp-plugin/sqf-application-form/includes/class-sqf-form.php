@@ -248,8 +248,9 @@ final class SQF_Form {
 	private static function render_confirmation( $token ) {
 		$data = null;
 		if ( preg_match( '/^[0-9a-f]{32}$/', $token ) ) {
+			// Kept until it expires (CONFIRMATION_TTL) so a refresh still shows
+			// the reference. It holds only job, reference and time — no PII.
 			$data = get_transient( 'sqf_done_' . $token );
-			delete_transient( 'sqf_done_' . $token ); // Shown once.
 		}
 		echo '<div class="sqf-apply sqf-confirmation" role="status">';
 		if ( is_array( $data ) && SQF_Security::is_reference( $data['reference'] ) ) {
@@ -259,9 +260,10 @@ final class SQF_Form {
 			echo '<p class="sqf-reference">Your reference number is <strong>' . esc_html( $data['reference'] ) . '</strong>. Please keep it for any questions about your application.</p>';
 			echo '<p>Submitted on ' . esc_html( $when->format( 'j F Y' ) ) . ' at ' . esc_html( $when->format( 'H:i' ) ) . ' IST.</p>';
 			echo '<p>Our HR team will review your application. If you are shortlisted, we will contact you using the email address or mobile number you provided.</p>';
+			echo '<p>Note down the reference number or take a screenshot now. This page can only be reopened for 30 minutes.</p>';
 		} else {
-			echo '<h2>Your application has been submitted</h2>';
-			echo '<p>If you need your reference number, please check the confirmation page you saw after submitting.</p>';
+			echo '<h2>This confirmation page has expired</h2>';
+			echo '<p>If you submitted an application, it has been received. If you need your reference number, contact our HR team with your name and the position you applied for.</p>';
 		}
 		echo '</div>';
 	}
@@ -339,7 +341,7 @@ final class SQF_Form {
 		self::fieldset_close();
 
 		// D. Qualifications.
-		self::fieldset_open( 'Educational qualifications', 'For each qualification give the board, institute or university, the passing year, and your percentage or grade (for example 78.4%, 8.2/10 or A1).' );
+		self::fieldset_open( 'Educational qualifications', 'For each qualification you enter, fill in every box: the board, institute or university, the passing year, your percentage or grade (for example 78.4%, 8.2/10 or A1), and the main subjects. Only "Subjects" for Class X may be left empty.' );
 		$q = ( isset( $v['q'] ) && is_array( $v['q'] ) ) ? $v['q'] : array();
 		foreach ( SQF_Config::qualification_rows() as $key => $row ) {
 			$req = array(
@@ -391,10 +393,11 @@ final class SQF_Form {
 		self::fieldset_close();
 
 		// F. Current employment.
-		self::fieldset_open( 'Salary and notice period' );
-		self::input( 'current_ctc', 'Current CTC (₹ per year)', $v, $errors, array( 'inputmode' => 'numeric', 'maxlength' => 12, 'hint' => 'Required if you are currently working. Whole rupees, for example 450000.', 'class' => 'sqf-short' ) );
-		self::input( 'expected_ctc', 'Expected CTC (₹ per year)', $v, $errors, array( 'required' => true, 'inputmode' => 'numeric', 'maxlength' => 12, 'class' => 'sqf-short' ) );
-		self::select( 'notice_period', 'Notice period', SQF_Config::notice_periods(), $v, $errors, false, 'off', 'Required if you are currently working.' );
+		self::fieldset_open( 'Salary and notice period', 'Give salary in LPA (lakh rupees per year) as a number only, for example 6 or 6.5.' );
+		$employed = self::currently_employed( $v );
+		self::input( 'current_ctc', 'Current CTC (LPA)', $v, $errors, array( 'required' => array( 'employed', $employed ), 'inputmode' => 'decimal', 'maxlength' => 7, 'hint' => 'Required if you are currently working.', 'class' => 'sqf-short' ) );
+		self::input( 'expected_ctc', 'Expected CTC (LPA)', $v, $errors, array( 'required' => true, 'inputmode' => 'decimal', 'maxlength' => 7, 'class' => 'sqf-short' ) );
+		self::select( 'notice_period', 'Notice period', SQF_Config::notice_periods(), $v, $errors, array( 'employed', $employed ), 'off', 'Required if you are currently working.' );
 		self::fieldset_close();
 
 		// G. Documents.
@@ -440,7 +443,8 @@ final class SQF_Form {
 	// ------------------------------------------------------------------------
 
 	private static function fieldset_open( $legend, $hint = '' ) {
-		echo '<fieldset class="sqf-section"><legend>' . esc_html( $legend ) . '</legend>';
+		// A heading inside the legend lets screen-reader users jump between sections.
+		echo '<fieldset class="sqf-section"><legend><h2 class="sqf-section-title">' . esc_html( $legend ) . '</h2></legend>';
 		if ( $hint ) {
 			echo '<p class="sqf-hint">' . esc_html( $hint ) . '</p>';
 		}
@@ -450,10 +454,29 @@ final class SQF_Form {
 		echo '</fieldset>';
 	}
 
+	/** True when the submitted values say the applicant works somewhere now. */
+	private static function currently_employed( array $values ) {
+		if ( '1' === self::value( $values, 'fresher' ) || ! isset( $values['exp'] ) || ! is_array( $values['exp'] ) ) {
+			return false;
+		}
+		foreach ( $values['exp'] as $row ) {
+			if ( is_array( $row ) && '1' === self::value( $row, 'current' ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/**
-	 * Required marker. $when: always | optional | academic | pg | teaching.
+	 * Required marker. $when: always | optional | academic | pg | teaching,
+	 * or array( 'employed', bool ) for fields required only while the
+	 * applicant is currently working (the script keeps it up to date).
 	 */
 	private static function req_marker( $when ) {
+		if ( is_array( $when ) ) {
+			echo ' <span class="sqf-req" data-req="employed">' . ( $when[1] ? '(required)' : '(optional)' ) . '</span>';
+			return;
+		}
 		$text = array(
 			'always'   => '(required)',
 			'optional' => '(optional)',
@@ -531,7 +554,7 @@ final class SQF_Form {
 			echo '<p class="sqf-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( $hint ) . '</p>';
 		}
 		self::error_text( $id, $errors );
-		echo '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" autocomplete="' . esc_attr( $autocomplete ) . '"' . ( $required ? ' required' : '' ) . self::described( $id, $errors, (bool) $hint ) . '>';
+		echo '<select id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" autocomplete="' . esc_attr( $autocomplete ) . '"' . ( true === $required ? ' required' : '' ) . self::described( $id, $errors, (bool) $hint ) . '>';
 		echo '<option value="">Select</option>';
 		foreach ( $options as $option ) {
 			echo '<option value="' . esc_attr( $option ) . '"' . sqf_selected_attr( $current === $option ) . '>' . esc_html( $option ) . '</option>';

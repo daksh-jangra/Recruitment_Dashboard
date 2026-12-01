@@ -27,7 +27,9 @@ $r = validate( fake_application() );
 t_eq( $r['errors'], array(), 'complete academic application has no errors' );
 t_eq( $r['data']['mobile'], '+919876543210', 'mobile normalised to +91XXXXXXXXXX' );
 t_eq( $r['data']['email'], 'asha.test@example.test', 'email domain lower-cased' );
-t_eq( $r['data']['employment']['expected_ctc'], 540000, 'CTC commas removed' );
+t_eq( $r['data']['employment']['expected_ctc_lpa'], 5.4, 'expected CTC stored as a number in LPA (spaces trimmed)' );
+t_eq( $r['data']['employment']['current_ctc_lpa'], 4.5, 'current CTC stored as a number in LPA' );
+t_ok( ! isset( $r['data']['employment']['expected_ctc'] ), 'no rupee CTC key stored' );
 t_eq( $r['data']['experience'][0]['total_months'], 36, 'experience 2018-06..2021-05 = 36 months' );
 t_eq( $r['data']['experience'][1]['total_months'], 67, 'current job counted to submission month (2021-06..2026-12)' );
 t_eq( $r['data']['total_experience_months'], 103, 'total experience summed' );
@@ -141,6 +143,13 @@ $app = fake_application( array( 'current_ctc' => '', 'notice_period' => '' ) );
 $r   = validate( $app );
 t_ok( has_error( $r, 'sqf-current_ctc' ) && has_error( $r, 'sqf-notice_period' ), 'CTC and notice period required when currently employed' );
 t_ok( has_error( validate( fake_application( array( 'expected_ctc' => '4.5 lakh' ) ) ), 'sqf-expected_ctc' ), 'non-numeric CTC rejected' );
+foreach ( array( '6 LPA', '₹6', '1,200', '6.555', '1000.01', '-3', '6.', 'abc' ) as $bad ) {
+	t_ok( has_error( validate( fake_application( array( 'expected_ctc' => $bad ) ) ), 'sqf-expected_ctc' ), "CTC '{$bad}' rejected (LPA must be a plain number)" );
+}
+foreach ( array( '0' => 0.0, '.5' => 0.5, '12.75' => 12.75, '1000' => 1000.0 ) as $good => $expect ) {
+	$r = validate( fake_application( array( 'expected_ctc' => (string) $good ) ) );
+	t_eq( $r['data']['employment']['expected_ctc_lpa'] ?? null, $expect, "CTC '{$good}' accepted as {$expect} LPA" );
+}
 t_ok( has_error( validate( fake_application( array( 'notice_period' => '45 days' ) ) ), 'sqf-notice_period' ), 'notice period outside list rejected' );
 
 t_section( 'Validator: declaration' );

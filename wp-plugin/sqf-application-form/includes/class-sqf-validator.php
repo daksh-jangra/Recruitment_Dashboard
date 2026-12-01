@@ -403,22 +403,23 @@ final class SQF_Validator {
 
 	private function employment( array $post, $currently_employed ) {
 		$result = array();
-		$money  = function ( $key, $id, $required, $label ) use ( $post, &$result ) {
-			$raw = str_replace( array( ',', ' ' ), '', $this->scalar( $post, $key ) );
+		// CTC is asked in LPA (lakh rupees per annum): a number such as 6 or 6.5.
+		$lpa = function ( $key, $id, $required, $label ) use ( $post, &$result ) {
+			$raw = trim( $this->scalar( $post, $key ) );
 			if ( '' === $raw ) {
 				if ( $required ) {
-					$this->error( $id, "Enter your {$label} in rupees per year." );
+					$this->error( $id, "Enter your {$label} in lakhs per year, for example 6.5." );
 				}
 				return;
 			}
-			if ( ! preg_match( '/^[0-9]{1,9}$/', $raw ) || (int) $raw > 100000000 ) {
-				$this->error( $id, "Enter your {$label} as a whole number of rupees per year, for example 450000." );
+			if ( ! preg_match( '/^(?:[0-9]{1,4}(?:\.[0-9]{1,2})?|\.[0-9]{1,2})$/', $raw ) || (float) $raw > SQF_Config::MAX_CTC_LPA ) {
+				$this->error( $id, "Enter your {$label} as a number in lakhs per year, for example 6.5. Do not type LPA, lakh or ₹." );
 				return;
 			}
-			$result[ $key ] = (int) $raw;
+			$result[ $key . '_lpa' ] = round( (float) $raw, 2 );
 		};
-		$money( 'current_ctc', 'sqf-current_ctc', $currently_employed, 'current CTC' );
-		$money( 'expected_ctc', 'sqf-expected_ctc', true, 'expected CTC' );
+		$lpa( 'current_ctc', 'sqf-current_ctc', $currently_employed, 'current CTC' );
+		$lpa( 'expected_ctc', 'sqf-expected_ctc', true, 'expected CTC' );
 
 		$notice = $this->scalar( $post, 'notice_period' );
 		if ( '' === $notice ) {

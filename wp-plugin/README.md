@@ -38,7 +38,7 @@ Apache; by default `X-Forwarded-For` is ignored.
 4. Success: files are moved into a staging folder under random names, the
    record is written as JSON, and the folder is renamed into
    `submissions/<uuid>/` in one step. The browser is redirected (303) to a
-   one-time confirmation page showing the reference number.
+   confirmation page showing the reference number (it can be reopened for 30 minutes).
 5. Re-submitting the same token (double click, back button) shows the original
    reference without creating a second entry. If two different applicants
    ever share a token (for example a cached page), the second gets a new ID.
@@ -85,8 +85,8 @@ WordPress environment type is `local`. It runs:
 
 | Suite | What it covers |
 |---|---|
-| `tests/unit.php` (166 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
-| `tests/http.php` (90 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
+| `tests/unit.php` (180 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
+| `tests/http.php` (98 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
 | Container log check | No fake applicant data in the Apache/PHP container log |
 
 Also run `local-wp/verify.sh` for the environment checks.

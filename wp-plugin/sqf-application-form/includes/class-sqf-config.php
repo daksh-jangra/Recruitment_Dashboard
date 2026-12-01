@@ -32,7 +32,9 @@ final class SQF_Config {
 	const TOKEN_LIFETIME     = 86400; // 24 hours.
 	const RATE_LIMIT_MAX     = 5;     // Accepted submissions per IP...
 	const RATE_LIMIT_WINDOW  = 3600;  // ...per hour.
-	const CONFIRMATION_TTL   = 1800;
+	const CONFIRMATION_TTL   = 1800;  // Confirmation can be re-shown for 30 minutes.
+
+	const MAX_CTC_LPA = 1000; // Lakh rupees per annum (= ₹10 crore).
 
 	const TIMEZONE = 'Asia/Kolkata';
 
