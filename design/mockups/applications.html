@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Applications - Sequoia HR</title>
+<link rel="stylesheet" href="hr.css">
+</head>
+<body>
+<!-- MOCKUP: fake data only. -->
+<div class="mock-banner">Mockup with fake data - <a href="index.html">all screens</a></div>
+
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="home.html"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></a>
+    <nav aria-label="Main">
+      <ul class="nav">
+        <li><a href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a></li>
+        <li><a href="applications.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Applications<span class="count" title="New applications">14</span></a></li>
+        <li><a href="interviews.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Interviews</a></li>
+        <li><a href="settings.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>Settings</a></li>
+      </ul>
+    </nav>
+    <div class="side-foot">
+      <strong class="who">Priya Sharma</strong>
+      <span class="role muted">HR Manager</span><br>
+      <a href="login.html">Sign out</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <h1>Applications</h1>
+        <p>92 applications · personal details such as date of birth and mobile are never shown in this list</p>
+      </div>
+      <div class="actions">
+        <label class="sr-only" for="saved">Saved filters</label>
+        <select id="saved" style="width:auto">
+          <option>Saved filters…</option>
+          <option>TGT with CTET</option>
+          <option>Coaches, 5+ years</option>
+          <option>Talent pool (consent given)</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Stage tabs. "All active" hides Rejected and Joined. -->
+    <nav class="tabs" id="stage-tabs" aria-label="Stage">
+      <a href="#" aria-current="page">All active<span class="n">60</span></a>
+      <a href="#">New<span class="n">14</span></a>
+      <a href="#">Under review<span class="n">23</span></a>
+      <a href="#">Shortlisted<span class="n">8</span></a>
+      <a href="#">Interview<span class="n">6</span></a>
+      <a href="#">Selected<span class="n">4</span></a>
+      <a href="#">Offer sent<span class="n">2</span></a>
+      <a href="#">Joined<span class="n">1</span></a>
+      <a href="#">Rejected<span class="n">31</span></a>
+      <a href="#">On hold<span class="n">3</span></a>
+    </nav>
+
+    <section class="card" aria-label="Filters" style="padding:14px 16px">
+      <form class="filters" onsubmit="return false">
+        <div class="field search">
+          <label for="q">Search</label>
+          <input id="q" type="search" placeholder="Name, reference or job role">
+        </div>
+        <div class="field">
+          <label for="role">Job role</label>
+          <select id="role"><option>All roles</option></select>
+        </div>
+        <div class="field">
+          <label for="ctet">CTET</label>
+          <select id="ctet"><option>Any</option><option>Yes</option><option>No</option></select>
+        </div>
+        <div class="field">
+          <label for="bed">B.Ed.</label>
+          <select id="bed"><option>Any</option><option>Yes</option><option>No</option></select>
+        </div>
+        <div class="field">
+          <span class="label" id="exp-l">Experience (years)</span>
+          <div class="range" role="group" aria-labelledby="exp-l">
+            <input id="exp-min" type="number" min="0" max="50" placeholder="Min" aria-label="Minimum years">
+            <span aria-hidden="true">-</span>
+            <input id="exp-max" type="number" min="0" max="50" placeholder="Max" aria-label="Maximum years">
+          </div>
+        </div>
+        <div class="field">
+          <label for="from">Applied</label>
+          <select id="from"><option>Any time</option><option>Today</option><option>This week</option><option>Last 30 days</option></select>
+        </div>
+      </form>
+      <div class="filter-bar">
+        <div class="actions">
+          <span id="pills" class="actions"></span>
+          <button type="button" id="clear-all" class="btn btn-ghost btn-sm" style="color:var(--accent-text)" hidden>Clear all</button>
+        </div>
+        <a class="btn btn-sm" href="#save-filter">Save this filter</a>
+      </div>
+    </section>
+
+    <div class="table-wrap">
+      <table class="apps">
+        <caption class="sr-only">Applications, sorted by date applied, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col"><button class="sort" type="button">Reference</button></th>
+            <th scope="col"><button class="sort" type="button">Name</button></th>
+            <th scope="col"><button class="sort" type="button">Job role</button></th>
+            <th scope="col"><button class="sort" type="button">Stage</button></th>
+            <th scope="col" class="num"><button class="sort" type="button">Experience</button></th>
+            <th scope="col">CTET</th>
+            <th scope="col">B.Ed.</th>
+            <th scope="col">Highest qualification</th>
+            <th scope="col" aria-sort="descending"><button class="sort" type="button">Applied <span class="sort-icon" aria-hidden="true">▼</span></button></th>
+          </tr>
+        </thead>
+        <tbody id="rows">
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261202-7K3M9Q</a></td><td><a href="applicant.html"><strong>Ananya Iyer</strong></a></td><td>TGT (Math)</td><td><span class="stage st-new">New</span></td><td class="num">4 y 3 m</td><td class="yes">Yes</td><td class="yes">Yes</td><td>M.Sc. Mathematics</td><td class="nowrap">2 Dec, 09:14</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261202-2HWD4R</a></td><td><a href="applicant.html"><strong>Karan Malhotra</strong></a></td><td>PGT (English)</td><td><span class="stage st-new">New</span></td><td class="num">7 y 0 m</td><td class="yes">Yes</td><td class="yes">Yes</td><td>M.A. English</td><td class="nowrap">2 Dec, 08:02</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261201-9PQX3T</a></td><td><a href="applicant.html"><strong>Meera Nair</strong></a></td><td>TGT (Science)</td><td><span class="stage st-review">Under review</span></td><td class="num">3 y 9 m</td><td class="yes">Yes</td><td class="yes">Yes</td><td>B.Sc. Chemistry</td><td class="nowrap">1 Dec, 17:40</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261201-4VBN8K</a></td><td><a href="applicant.html"><strong>Rohan Mehta</strong></a></td><td>Head Coach - Archery</td><td><span class="stage st-interview">Interview</span></td><td class="num">11 y 2 m</td><td class="no">-</td><td class="no">-</td><td>NIS Diploma (Archery)</td><td class="nowrap">1 Dec, 11:25</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261130-6JTR2M</a></td><td><a href="applicant.html"><strong>Sneha Kulkarni</strong></a></td><td>Physiotherapist</td><td><span class="stage st-short">Shortlisted</span></td><td class="num">3 y 5 m</td><td class="no">-</td><td class="no">-</td><td>BPT</td><td class="nowrap">30 Nov, 20:11</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261130-3CZK7P</a></td><td><a href="applicant.html"><strong>Arjun Reddy</strong></a></td><td>Java Developer</td><td><span class="stage st-review">Under review</span></td><td class="num">5 y 1 m</td><td class="no">-</td><td class="no">-</td><td>B.Tech. Computer Science</td><td class="nowrap">30 Nov, 14:56</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261129-8MFY5W</a></td><td><a href="applicant.html"><strong>Fatima Sheikh</strong></a></td><td>TGT (Math)</td><td><span class="stage st-selected">Selected</span></td><td class="num">6 y 9 m</td><td class="yes">Yes</td><td class="yes">Yes</td><td>M.Sc. Mathematics</td><td class="nowrap">29 Nov, 10:03</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261128-5GXA1E</a></td><td><a href="applicant.html"><strong>Vikram Singh</strong></a></td><td>Swimming Coach</td><td><span class="stage st-offer">Offer sent</span></td><td class="num">8 y 4 m</td><td class="no">-</td><td class="no">-</td><td>B.P.Ed.</td><td class="nowrap">28 Nov, 16:47</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261127-1RDS6H</a></td><td><a href="applicant.html"><strong>Divya Joshi</strong></a></td><td>PGT (English)</td><td><span class="stage st-hold">On hold</span></td><td class="num">9 y 0 m</td><td class="no">No</td><td class="yes">Yes</td><td>M.A. English</td><td class="nowrap">27 Nov, 12:30</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261126-0NHE4Q</a></td><td><a href="applicant.html"><strong>Imran Qureshi</strong></a></td><td>TGT (Science)</td><td><span class="stage st-review">Under review</span></td><td class="num">Fresher</td><td class="yes">Yes</td><td class="yes">Yes</td><td>B.Sc. Physics</td><td class="nowrap">26 Nov, 09:58</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261125-7TWB9C</a></td><td><a href="applicant.html"><strong>Pooja Verma</strong></a></td><td>Warden (Female)</td><td><span class="stage st-review">Under review</span></td><td class="num">12 y 6 m</td><td class="no">-</td><td class="no">-</td><td>B.A.</td><td class="nowrap">25 Nov, 18:22</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261124-9WQE3N</a></td><td><a href="applicant.html"><strong>Nikhil Bansal</strong></a></td><td>Java Developer</td><td><span class="stage st-rejected">Rejected</span></td><td class="num">1 y 2 m</td><td class="no">-</td><td class="no">-</td><td>BCA</td><td class="nowrap">24 Nov, 15:40</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261123-4HJM7S</a></td><td><a href="applicant.html"><strong>Ritika Saxena</strong></a></td><td>TGT (Math)</td><td><span class="stage st-rejected">Rejected</span></td><td class="num">Fresher</td><td class="no">No</td><td class="yes">Yes</td><td>B.Sc. Mathematics</td><td class="nowrap">23 Nov, 11:12</td></tr>
+          <tr class="link-row"><td class="mono"><a href="applicant.html">SQF-261124-2KMV8D</a></td><td><a href="applicant.html"><strong>Siddharth Rao</strong></a></td><td>Swimming Coach</td><td><span class="stage st-joined">Joined</span></td><td class="num">5 y 7 m</td><td class="no">-</td><td class="no">-</td><td>NIS Diploma (Swimming)</td><td class="nowrap">24 Nov, 13:05</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-foot">
+      <span id="showing">Showing 1-12 of 60</span>
+      <span class="actions"><a class="btn btn-sm" aria-disabled="true">Previous</a><a class="btn btn-sm" href="#">Next</a></span>
+    </div>
+  </main>
+</div>
+
+<!-- Dialog: save the current filter. Opened by the link href="#save-filter". -->
+<div class="modal" id="save-filter" role="dialog" aria-modal="true" aria-labelledby="save-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="save-title">Save this filter</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="fname">Name<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <input id="fname" type="text" value="TGT with CTET, 2+ years">
+      </div>
+      <p class="small muted">Saves: stage "All active", CTET: Yes, experience 2+ years. Only you see your saved filters.</p>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><a class="btn btn-primary" href="#">Save filter</a></div>
+  </div>
+</div>
+
+<!-- MOCKUP ONLY: makes tabs, search, filters, chips and sorting work on the fake rows
+     so the page can be tried out. The real screen asks the server instead. -->
+<script>
+(function () {
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#rows tr'));
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = 'All active';
+  var MONTH = { Nov: 11, Dec: 12 };
+
+  function cell(r, i) { return r.cells[i].textContent.trim(); }
+  function years(r) { var t = cell(r, 4); if (t === 'Fresher') return 0; var m = t.match(/(\d+) y (\d+) m/); return m ? +m[1] + m[2] / 12 : 0; }
+  function day(r) { var m = cell(r, 8).match(/(\d+) (\w+)/); return MONTH[m[2]] * 100 + +m[1]; }
+
+  // Job role list from the rows
+  var roles = Array.from(new Set(rows.map(function (r) { return cell(r, 2); }))).sort();
+  roles.forEach(function (x) { var o = document.createElement('option'); o.textContent = x; $('role').appendChild(o); });
+
+  function filters() {
+    var f = [];
+    if ($('q').value.trim()) f.push(['q', 'Search: ' + $('q').value.trim()]);
+    if ($('role').selectedIndex > 0) f.push(['role', 'Role: ' + $('role').value]);
+    if ($('ctet').selectedIndex > 0) f.push(['ctet', 'CTET: ' + $('ctet').value]);
+    if ($('bed').selectedIndex > 0) f.push(['bed', 'B.Ed.: ' + $('bed').value]);
+    var mn = $('exp-min').value, mx = $('exp-max').value;
+    if (mn !== '' || mx !== '') f.push(['exp', 'Experience: ' + (mn || 0) + (mx !== '' ? ' - ' + mx : '+') + ' years']);
+    if ($('from').selectedIndex > 0) f.push(['from', 'Applied: ' + $('from').value]);
+    return f;
+  }
+
+  function apply() {
+    var q = $('q').value.trim().toLowerCase(), n = 0;
+    var mn = $('exp-min').value === '' ? -1 : +$('exp-min').value;
+    var mx = $('exp-max').value === '' ? 999 : +$('exp-max').value;
+    var from = { 'Today': 1202, 'This week': 1130 }[$('from').value] || 0;
+    rows.forEach(function (r) {
+      var st = cell(r, 3), ok = true;
+      if (stage === 'All active') ok = st !== 'Rejected' && st !== 'Joined';
+      else ok = st === stage;
+      if (q && (cell(r, 0) + ' ' + cell(r, 1) + ' ' + cell(r, 2)).toLowerCase().indexOf(q) < 0) ok = false;
+      if ($('role').selectedIndex > 0 && cell(r, 2) !== $('role').value) ok = false;
+      if ($('ctet').selectedIndex > 0 && cell(r, 5) !== $('ctet').value) ok = false;
+      if ($('bed').selectedIndex > 0 && cell(r, 6) !== $('bed').value) ok = false;
+      var y = years(r); if (y < mn || y > mx) ok = false;
+      if (day(r) < from) ok = false;
+      r.hidden = !ok; if (ok) n++;
+    });
+    $('showing').textContent = n ? 'Showing ' + n + ' fake row' + (n === 1 ? '' : 's') : 'No applications match these filters';
+    var box = $('pills'); box.textContent = '';
+    filters().forEach(function (f) {
+      var p = document.createElement('span'); p.className = 'pill'; p.textContent = f[1] + ' ';
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = '×';
+      b.setAttribute('aria-label', 'Remove filter ' + f[1]);
+      b.onclick = function () { clear(f[0]); apply(); };
+      p.appendChild(b); box.appendChild(p);
+    });
+    $('clear-all').hidden = filters().length === 0;
+  }
+
+  function clear(key) {
+    if (key === 'q') $('q').value = '';
+    if (key === 'exp') { $('exp-min').value = ''; $('exp-max').value = ''; }
+    if ($(key) && $(key).tagName === 'SELECT') $(key).selectedIndex = 0;
+  }
+
+  ['q', 'exp-min', 'exp-max'].forEach(function (id) { $(id).addEventListener('input', apply); });
+  ['role', 'ctet', 'bed', 'from'].forEach(function (id) { $(id).addEventListener('change', apply); });
+  $('clear-all').onclick = function () { ['q', 'role', 'ctet', 'bed', 'exp', 'from'].forEach(clear); apply(); };
+
+  // Stage tabs
+  document.querySelectorAll('#stage-tabs a').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      document.querySelectorAll('#stage-tabs a').forEach(function (x) { x.removeAttribute('aria-current'); });
+      a.setAttribute('aria-current', 'page');
+      stage = a.firstChild.textContent.trim();
+      apply();
+    });
+  });
+
+  // Saved filters
+  $('saved').addEventListener('change', function () {
+    ['q', 'role', 'ctet', 'bed', 'exp', 'from'].forEach(clear);
+    if (this.value === 'TGT with CTET') { $('q').value = 'TGT'; $('ctet').value = 'Yes'; }
+    if (this.value === 'Coaches, 5+ years') { $('q').value = 'Coach'; $('exp-min').value = 5; }
+    if (this.value.indexOf('Talent pool') === 0) { $('q').value = 'Talent pool (not in fake data)'; }
+    this.selectedIndex = 0; apply();
+  });
+
+  // Column sorting
+  var tbody = $('rows');
+  document.querySelectorAll('th button.sort').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var th = btn.closest('th'), i = th.cellIndex;
+      var dir = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+      document.querySelectorAll('th[aria-sort]').forEach(function (x) { x.removeAttribute('aria-sort'); });
+      document.querySelectorAll('.sort-icon').forEach(function (x) { x.remove(); });
+      th.setAttribute('aria-sort', dir);
+      var icon = document.createElement('span'); icon.className = 'sort-icon'; icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = dir === 'ascending' ? ' ▲' : ' ▼'; btn.appendChild(icon);
+      var key = i === 4 ? years : i === 8 ? day : function (r) { return cell(r, i).toLowerCase(); };
+      rows.sort(function (a, b) { var x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * (dir === 'ascending' ? 1 : -1); });
+      rows.forEach(function (r) { tbody.appendChild(r); });
+    });
+  });
+
+  // Whole row opens the applicant
+  rows.forEach(function (r) { r.addEventListener('click', function (e) { if (!e.target.closest('a')) location.href = 'applicant.html'; }); });
+
+  apply();
+})();
+</script>
+</body>
+</html>

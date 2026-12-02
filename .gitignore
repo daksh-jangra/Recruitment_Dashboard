@@ -13,3 +13,6 @@ local-frappe/.build/
 # Python bytecode caches.
 __pycache__/
 *.pyc
+
+# Single-file mockup copies made by design/bundle_mockups.py.
+design/standalone/

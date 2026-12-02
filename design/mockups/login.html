@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - Sequoia HR</title>
+<link rel="stylesheet" href="hr.css">
+</head>
+<body>
+<!-- MOCKUP. Step 1 of 2. Step 2 (the code from the phone app) is login-code.html. -->
+<div class="mock-banner">Mockup - <a href="index.html">all screens</a></div>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></div>
+    <form class="card" style="padding:24px" action="login-code.html">
+      <h1 style="font-size:19px;margin-bottom:16px">Sign in</h1>
+      <div class="field">
+        <label for="email">Email<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <input id="email" type="email" autocomplete="username" value="priya.sharma@example.com">
+      </div>
+      <div class="field">
+        <label for="pw">Password<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <input id="pw" type="password" autocomplete="current-password" value="fakepassword">
+      </div>
+      <button class="btn btn-primary" style="width:100%" type="submit">Continue</button>
+      <p class="small" style="margin:14px 0 0;text-align:center"><a href="#">Forgot password?</a></p>
+    </form>
+    <p class="small muted" style="text-align:center">For Sequoia HR staff only. Every sign-in needs a code from your phone.</p>
+  </div>
+</div>
+</body>
+</html>
