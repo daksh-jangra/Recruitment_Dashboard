@@ -1,0 +1,81 @@
+{#- Applications list, from design/mockups/applications.html.
+    Rows, tab counts and the job list are filled by hiring.js from
+    list_applications (non-sensitive columns only).
+    Saved filters arrive in checkpoint 6. -#}
+    <div class="page-head">
+      <div>
+        <h1>Applications</h1>
+        <p><span data-list="total">-</span> applications · personal details such as date of birth and mobile are never shown in this list</p>
+      </div>
+    </div>
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>The list could not be loaded. Please refresh the page.</span>
+    </div>
+
+    <!-- Stage tabs. "All active" hides Rejected and Joined. -->
+    <nav class="tabs" id="stage-tabs" aria-label="Stage"></nav>
+
+    <section class="card" aria-label="Filters" style="padding:14px 16px">
+      <form class="filters" id="filters" onsubmit="return false">
+        <div class="field search">
+          <label for="q">Search</label>
+          <input id="q" name="q" type="search" maxlength="80" placeholder="Name or reference" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="job">Job role</label>
+          <select id="job" name="job"><option value="">All roles</option></select>
+        </div>
+        <div class="field">
+          <label for="ctet">CTET</label>
+          <select id="ctet" name="ctet"><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select>
+        </div>
+        <div class="field">
+          <label for="bed">B.Ed.</label>
+          <select id="bed" name="bed"><option value="">Any</option><option value="yes">Yes</option><option value="no">No</option></select>
+        </div>
+        <div class="field">
+          <span class="label" id="exp-l">Experience (years)</span>
+          <div class="range" role="group" aria-labelledby="exp-l">
+            <input id="exp_min" name="exp_min" type="number" min="0" max="60" placeholder="Min" aria-label="Minimum years">
+            <span aria-hidden="true">-</span>
+            <input id="exp_max" name="exp_max" type="number" min="0" max="60" placeholder="Max" aria-label="Maximum years">
+          </div>
+        </div>
+        <div class="field">
+          <label for="applied">Applied</label>
+          <select id="applied" name="applied"><option value="">Any time</option><option value="today">Today</option><option value="week">This week</option><option value="30days">Last 30 days</option></select>
+        </div>
+      </form>
+      <div class="filter-bar">
+        <div class="actions">
+          <span id="pills" class="actions"></span>
+          <button type="button" id="clear-all" class="btn btn-ghost btn-sm" style="color:var(--accent-text)" hidden>Clear all</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="table-wrap">
+      <table class="apps">
+        <caption class="sr-only" id="list-caption">Applications</caption>
+        <thead>
+          <tr>
+            <th scope="col" data-sort="reference"><button class="sort" type="button">Reference</button></th>
+            <th scope="col" data-sort="name"><button class="sort" type="button">Name</button></th>
+            <th scope="col" data-sort="job"><button class="sort" type="button">Job role</button></th>
+            <th scope="col" data-sort="stage"><button class="sort" type="button">Stage</button></th>
+            <th scope="col" class="num" data-sort="experience"><button class="sort" type="button">Experience</button></th>
+            <th scope="col">CTET</th>
+            <th scope="col">B.Ed.</th>
+            <th scope="col">Highest qualification</th>
+            <th scope="col" data-sort="applied"><button class="sort" type="button">Applied</button></th>
+          </tr>
+        </thead>
+        <tbody id="rows" aria-busy="true"></tbody>
+      </table>
+      <p class="muted" id="rows-none" style="padding:16px" hidden>No applications match these filters.</p>
+    </div>
+    <div class="table-foot">
+      <span id="showing"></span>
+      <span class="actions"><button type="button" class="btn btn-sm" id="prev">Previous</button><button type="button" class="btn btn-sm" id="next">Next</button></span>
+    </div>

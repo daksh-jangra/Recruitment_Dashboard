@@ -380,9 +380,10 @@ from frappe.utils import getdate, now_datetime
 today = getdate(now_datetime())
 week_start = today - timedelta(days=today.weekday())
 stages = dict.fromkeys(P['stages'], 0)
-for stage, n in frappe.db.sql("select coalesce(nullif(hr_stage,''),'New'), count(*) from `tabJob Applicant` group by 1"):
+# Only applications from the form (SQF reference) are counted on the HR screen.
+for stage, n in frappe.db.sql("select coalesce(nullif(hr_stage,''),'New'), count(*) from `tabJob Applicant` where reference_number like 'SQF-%%' group by 1", ()):
     stages[stage] = stages.get(stage, 0) + int(n)
-new = frappe.db.sql("select count(*) from `tabJob Applicant` where date(coalesce(received_at, creation)) >= %s", week_start)[0][0]
+new = frappe.db.sql("select count(*) from `tabJob Applicant` where reference_number like 'SQF-%%' and date(coalesce(received_at, creation)) >= %s", week_start)[0][0]
 samples = []
 for row in frappe.get_all('Job Applicant', fields=['email_id', 'phone_number', 'father_husband_name', 'address_line1'], limit=25):
     samples += [v for v in row.values() if v and len(str(v)) > 5]

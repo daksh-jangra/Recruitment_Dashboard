@@ -19,11 +19,17 @@ Steps:
      site "Sequoia HR" on the sign-in page, switch off self sign-up, and
      create fake test users: one per HR role plus one with no role. Their
      shared password is HIRING_TEST_PASSWORD from the gitignored .env.
+  7. Fake applications for the HR screen (phase 3, checkpoint 3): 60 varied
+     applicants (several job roles, every stage, CTET and B.Ed. yes and no,
+     some freshers) on seed.NN@example.test addresses, so the list, filters
+     and permission tests have realistic data. Created once; never changed.
 """
 
 import json
 import os
+import random
 import sys
+from datetime import timedelta
 
 import frappe
 
@@ -266,6 +272,123 @@ def ensure_hr_test_users():
     say(f"HR test users: {len(HR_TEST_USERS)} fake accounts (Website Users), password from .env")
 
 
+# --- 7. Fake applications (all names, numbers and addresses invented) --------
+
+FAKE_COUNT = 60
+FAKE_FIRST = ("Ananya", "Karan", "Meera", "Rohan", "Sneha", "Arjun", "Fatima", "Vikram", "Divya", "Imran",
+              "Pooja", "Nikhil", "Ritika", "Siddharth", "Kavya", "Aditya", "Neha", "Farhan", "Ishita", "Manoj")
+FAKE_LAST = ("Iyer", "Malhotra", "Nair", "Mehta", "Kulkarni", "Reddy", "Sheikh", "Singh", "Joshi", "Qureshi",
+             "Verma", "Bansal", "Saxena", "Rao", "Menon", "Chopra", "Das", "Pillai", "Ghosh", "Patil")
+# Stage -> how many (sums to FAKE_COUNT).
+FAKE_STAGES = (("New", 10), ("Under review", 12), ("Shortlisted", 8), ("Interview", 6), ("Selected", 4),
+               ("Offer sent", 3), ("Joined", 2), ("Rejected", 12), ("On hold", 3))
+HRMS_STATUS = {"On hold": "Hold", "Rejected": "Rejected", "Joined": "Accepted"}
+DEGREES = {
+    "academic": (("graduation", "B.Sc. Mathematics"), ("graduation", "B.A. English"), ("post_graduation", "M.Sc. Chemistry"),
+                 ("post_graduation", "M.A. History"), ("graduation", "B.Com.")),
+    "sports": (("graduation", "B.P.Ed."), ("post_graduation", "M.P.Ed."), ("graduation", "NIS Diploma"), ("class_xii", "Class XII")),
+    "operations": (("graduation", "B.A."), ("graduation", "B.Com."), ("class_xii", "Class XII")),
+    "technology": (("graduation", "B.Tech. Computer Science"), ("graduation", "BCA"), ("post_graduation", "MCA")),
+}
+NOTICE = ("Immediate", "15 days", "30 days", "60 days", "90 days")
+
+
+def ensure_fake_applicants():
+    if frappe.db.count("Job Applicant", {"email_id": ["like", "seed.%@example.test"]}) >= FAKE_COUNT:
+        say(f"fake applications: {FAKE_COUNT} already present")
+        return
+    rng = random.Random(20261202)  # same data on every machine
+    open_posts = [p for p in POSITIONS if p["open"]]
+    by_category = {}
+    for post in open_posts:
+        by_category.setdefault(post["category"], []).append(post)
+    posts = (by_category["academic"][:5] + by_category["sports"][:3]
+             + by_category["operations"][:1] + by_category["technology"][:2])
+    stages = [stage for stage, count in FAKE_STAGES for _ in range(count)]
+    now = frappe.utils.now_datetime()
+    created = 0
+    for n in range(1, FAKE_COUNT + 1):
+        email = f"seed.{n:02d}@example.test"
+        if frappe.db.exists("Job Applicant", {"email_id": email}):
+            continue
+        post = posts[(n - 1) % len(posts)]
+        category = post["category"]
+        stage = stages[n - 1]
+        received = now - timedelta(days=rng.randint(0, 40), hours=rng.randint(0, 9), minutes=rng.randint(0, 59))
+        if stage == "New":
+            received = now - timedelta(days=rng.randint(0, 5), hours=rng.randint(0, 9))
+        reference = f"SQF-{received:%y%m%d}-FK{n:04d}"
+        name = f"{FAKE_FIRST[(n * 7) % 20]} {FAKE_LAST[(n * 3) % 20]}"
+        fresher = rng.random() < 0.15
+        level, degree = rng.choice(DEGREES[category])
+        quals = [
+            {"level": "class_x", "qualification": "Class X", "board_institute_university": "CBSE",
+             "passing_year": 2008 + n % 8, "percentage_grade": f"{rng.randint(60, 95)}%", "subjects": ""},
+            {"level": "class_xii", "qualification": "Class XII", "board_institute_university": "CBSE",
+             "passing_year": 2010 + n % 8, "percentage_grade": f"{rng.randint(60, 95)}%", "subjects": "Physics, Chemistry, Maths"},
+        ]
+        if level != "class_xii":
+            quals.append({"level": "graduation", "qualification": degree if level == "graduation" else "B.Sc.",
+                          "board_institute_university": "Example University (fake)", "passing_year": 2013 + n % 8,
+                          "percentage_grade": f"{rng.randint(55, 90)}%", "subjects": ""})
+        if level == "post_graduation":
+            quals.append({"level": "post_graduation", "qualification": degree,
+                          "board_institute_university": "Sample University (fake)", "passing_year": 2016 + n % 6,
+                          "percentage_grade": f"{rng.randint(6, 9)}.{rng.randint(0, 9)}/10", "subjects": ""})
+        if category == "academic" and rng.random() < 0.7:
+            quals.append({"level": "bed", "qualification": "B.Ed.", "board_institute_university": "Example University (fake)",
+                          "passing_year": 2018 + n % 5, "percentage_grade": f"{rng.randint(60, 85)}%", "subjects": ""})
+        if category == "academic" and rng.random() < 0.6:
+            quals.append({"level": "ctet", "qualification": "CTET", "board_institute_university": "CBSE",
+                          "passing_year": 2019 + n % 5, "percentage_grade": "Qualified", "subjects": "Paper II"})
+        months = 0 if fresher else rng.choice((6, 14, 27, 45, 63, 84, 101, 130, 150))
+        experiences = [] if fresher else [{
+            "designation": post["title"], "organization": "Example Public School (fake)" if category == "academic" else "Sample Academy (fake)",
+            "post_held": "Full time", "from_month": f"{(received - timedelta(days=months * 30)):%Y-%m}",
+            "to_month": None, "current": 1, "total_months": months,
+            "total": f"{months // 12} years {months % 12} months",
+        }]
+        doc = frappe.get_doc({
+            "doctype": "Job Applicant",
+            "applicant_name": name,
+            "email_id": email,
+            "phone_number": f"+91 90000 {n:05d}",
+            "job_title": post["post_id"],
+            "status": HRMS_STATUS.get(stage, "Open"),
+            "date_of_birth": f"{1985 + n % 15}-0{1 + n % 9}-1{n % 9}",
+            "father_husband_name": f"{FAKE_FIRST[(n * 11) % 20]} {FAKE_LAST[(n * 3) % 20]} (fake)",
+            "address_line1": f"{n} Example Road (fake)",
+            "address_line2": "",
+            "city": ("Gurugram", "Pune", "Kochi", "Jaipur", "Lucknow")[n % 5],
+            "state": ("Haryana", "Maharashtra", "Kerala", "Rajasthan", "Uttar Pradesh")[n % 5],
+            "pin_code": f"{110000 + n:06d}",
+            "qualifications": quals,
+            "is_fresher": int(fresher),
+            "total_experience_months": months,
+            "experiences": experiences,
+            "current_ctc_lpa": None if fresher else round(2.5 + months / 24, 1),
+            "expected_ctc_lpa": round(3.0 + months / 20, 1),
+            "notice_period": rng.choice(NOTICE),
+            "declaration_text_version": "decl-2026-12-v1",
+            "declaration_text": "I declare that the information in this application is true and complete to the best of my knowledge. (Fake seed data.)",
+            "declaration_accepted": 1,
+            "declaration_typed_name": name,
+            "talent_pool_consent": int(rng.random() < 0.5),
+            "submission_uuid": f"00000000-0000-4000-8000-{n:012d}",
+            "reference_number": reference,
+            "form_version": "seed",
+            "job_category": category,
+            "submitted_at": received - timedelta(minutes=1),
+            "received_at": received,
+            "submitted_ip": "203.0.113.10",
+            "hr_stage": stage,
+            "hr_stage_since": received + timedelta(days=1) if stage != "New" else received,
+        })
+        doc.insert(set_name=reference)
+        created += 1
+    say(f"fake applications: {created} created ({FAKE_COUNT} in total, every stage)")
+
+
 def main():
     os.chdir("/home/frappe/frappe-bench/sites")
     frappe.init(site=SITE, sites_path=".")
@@ -278,6 +401,7 @@ def main():
         ensure_job_openings()
         ensure_hiring_screen()
         ensure_hr_test_users()
+        ensure_fake_applicants()
         frappe.db.commit()
     except BaseException:
         frappe.db.rollback()

@@ -1,0 +1,147 @@
+{#- One application, from design/mockups/applicant.html (HR view).
+    Filled by hiring.js from get_applicant. Sections the role may not see are
+    never sent by the server; hiring.js removes their empty boxes.
+    Opening documents and the application record: checkpoint 4.
+    Stage buttons: checkpoint 5. -#}
+    <p class="small" style="margin-bottom:12px"><a href="/hiring/applications">← Applications</a></p>
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>This application could not be loaded. Please refresh the page.</span>
+    </div>
+
+    <div id="applicant" aria-busy="true">
+    <header class="card applicant-head">
+      <div class="avatar" aria-hidden="true" data-a="initials"></div>
+      <div style="flex:1;min-width:220px">
+        <h1 data-a="applicant_name"></h1>
+        <div class="applicant-meta">
+          <span data-a="job_title"></span>
+          <span class="mono" data-a="reference"></span>
+          <span data-a="applied_text"></span>
+          <span data-a="experience_text"></span>
+        </div>
+      </div>
+      <span class="stage" data-a="stage"></span>
+    </header>
+    <nav class="section-nav" aria-label="Sections on this page">
+      <a href="#candidate" data-section="candidate">Candidate</a><a href="#qualifications" data-section="qualifications">Qualifications</a><a href="#experience" data-section="experience">Experience</a>
+      <a href="#salary" data-section="salary">Salary and notice</a><a href="#documents" data-section="documents">Documents</a><a href="#declaration" data-section="declaration">Declaration</a><a href="#history" data-section="history">History</a>
+    </nav>
+    <div class="grid-2">
+      <div>
+        <section class="card" id="candidate" data-section="candidate" aria-labelledby="h-cand">
+          <div class="card-head"><h2 id="h-cand">Candidate</h2></div>
+          <dl class="kv">
+            <dt>Full name</dt><dd data-a="candidate.applicant_name"></dd>
+            <dt>Email</dt><dd data-a="candidate.email"></dd>
+            <dt>Position</dt><dd><span data-a="candidate.position"></span> <span class="muted small" data-a="category_text"></span></dd>
+            <dt>Age limit for this post</dt><dd><span class="yes">Within limit</span> <span class="muted small">(checked by the form)</span></dd>
+            <dt>Talent pool</dt><dd data-a="talent_text"></dd>
+          </dl>
+          <!-- Personal details: only HR Admin and HR Manager get this box.
+               Values come only from reveal_personal, which records every reveal. -->
+          <div class="sensitive" id="personal" data-section="personal" aria-labelledby="h-sens">
+            <div class="sensitive-head">
+              <span class="lock" id="h-sens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Personal details</span>
+              <a class="btn btn-sm" href="#reveal" id="reveal-open">Reveal</a>
+            </div>
+            <dl class="kv">
+              <dt>Date of birth</dt><dd class="masked" data-p="date_of_birth">•• / •• / ••••</dd>
+              <dt>Mobile</dt><dd class="masked" data-p="phone_number">+91 ••••• •••••</dd>
+              <dt>Father's / Husband's name</dt><dd class="masked" data-p="father_husband_name">••••••••</dd>
+              <dt>Address</dt><dd class="masked" data-p="address">••••••••</dd>
+            </dl>
+            <p class="small muted" style="margin:8px 0 0" id="reveal-note">Reveal is recorded with your name, the time and your IP address.</p>
+          </div>
+        </section>
+
+        <section class="card" id="qualifications" data-section="qualifications" aria-labelledby="h-qual">
+          <div class="card-head"><h2 id="h-qual">Qualifications</h2><span class="small"><span data-a="ctet_text"></span> · <span data-a="bed_text"></span></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Level</th><th scope="col">Qualification</th><th scope="col">Board / institute</th><th scope="col" class="num">Year</th><th scope="col">Result</th><th scope="col">Subjects</th></tr></thead>
+              <tbody id="qual-rows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card" id="experience" data-section="experience" aria-labelledby="h-exp">
+          <div class="card-head"><h2 id="h-exp">Experience</h2><span class="small muted" data-a="experience_total"></span></div>
+          <div class="table-wrap" id="exp-table">
+            <table>
+              <thead><tr><th scope="col">Designation</th><th scope="col">Organisation</th><th scope="col">Post held</th><th scope="col">From</th><th scope="col">To</th><th scope="col" class="num">Total</th></tr></thead>
+              <tbody id="exp-rows"></tbody>
+            </table>
+          </div>
+          <p class="muted" id="exp-none" hidden>Fresher: no work experience.</p>
+        </section>
+
+        <section class="card" id="salary" data-section="salary" aria-labelledby="h-sal">
+          <div class="card-head"><h2 id="h-sal">Salary and notice period</h2></div>
+          <dl class="kv">
+            <dt>Current CTC</dt><dd data-a="salary.current"></dd>
+            <dt>Expected CTC</dt><dd data-a="salary.expected"></dd>
+            <dt>Notice period</dt><dd data-a="salary.notice"></dd>
+          </dl>
+        </section>
+
+        <!-- Each slot is shown on its own, even when two slots hold the same file. -->
+        <section class="card" id="documents" data-section="documents" aria-labelledby="h-docs">
+          <div class="card-head"><h2 id="h-docs">Documents</h2><span class="small muted">Opening documents arrives in checkpoint 4</span></div>
+          <div class="docs" id="doc-list"></div>
+          <p class="muted" id="docs-none" hidden>No documents.</p>
+        </section>
+
+        <section class="card" id="declaration" data-section="declaration" aria-labelledby="h-decl">
+          <div class="card-head"><h2 id="h-decl">Declaration</h2><span class="small muted" data-a="declaration_version"></span></div>
+          <blockquote style="margin:0 0 14px;padding:10px 14px;background:var(--surface-2);border-left:3px solid var(--border-strong);font-size:13.5px;white-space:pre-line" data-a="declaration.text"></blockquote>
+          <dl class="kv">
+            <dt>Accepted</dt><dd data-a="declaration_accepted"></dd>
+            <dt>Typed name</dt><dd data-a="declaration.typed_name"></dd>
+            <dt>Signature</dt><dd data-a="signature_text"></dd>
+            <dt>Submitted</dt><dd data-a="submitted_text"></dd>
+          </dl>
+        </section>
+      </div>
+
+      <div class="sticky">
+        <section class="card" aria-labelledby="h-stage">
+          <div class="card-head"><h2 id="h-stage">Stage</h2><span class="stage" data-a="stage"></span></div>
+          <p class="small muted" data-a="stage_text"></p>
+          <p class="small muted" style="margin:12px 0 0">Stage buttons (Shortlist, On hold, Reject) arrive in checkpoint 5.</p>
+        </section>
+
+        <section class="card" id="notes" data-section="notes" aria-labelledby="h-notes">
+          <div class="card-head"><h2 id="h-notes">Notes</h2></div>
+          <form id="note-form" onsubmit="return false" hidden>
+            <div class="field">
+              <label class="sr-only" for="note">New note</label>
+              <textarea id="note" maxlength="2000" placeholder="Add a note for the HR team"></textarea>
+              <span class="hint">Do not write phone numbers, addresses or dates of birth here.</span>
+            </div>
+            <button type="submit" class="btn btn-sm" id="note-add">Add note</button>
+            <span class="small" id="note-error" style="color:var(--accent-text)" role="alert"></span>
+          </form>
+          <ul class="list" id="note-list" style="margin-top:10px"></ul>
+          <p class="muted small" id="notes-none" hidden>No notes yet.</p>
+        </section>
+
+        <section class="card" id="history" data-section="history" aria-labelledby="h-hist">
+          <div class="card-head"><h2 id="h-hist">History</h2></div>
+          <ol class="timeline" id="history-list"></ol>
+        </section>
+      </div>
+    </div>
+    </div>
+
+<div class="modal" id="reveal" role="dialog" aria-modal="true" aria-labelledby="rev-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="rev-title">Show personal details?</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <p>Date of birth, mobile, father's/husband's name and address will be shown for this applicant.</p>
+      <p class="small muted">This is recorded: your name, the time, this applicant's reference and your IP address. The details hide again when you leave the page.</p>
+      <p class="small" id="reveal-error" style="color:var(--accent-text)" role="alert"></p>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="reveal-confirm">Show details</button></div>
+  </div>
+</div>

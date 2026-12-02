@@ -43,7 +43,11 @@ SCREEN_ACCESS = {
     "interviews": {ADMIN, MANAGER, INTERVIEWER},
     "settings": {ADMIN},
     "audit": {ADMIN, MANAGER, AUDITOR},
+    # One application: /hiring/applications/<SQF reference> (not a menu item).
+    "applicant": {ADMIN, MANAGER, AUDITOR},
 }
+# Menu item to highlight on screens that are not menu items.
+MENU_PARENT = {"applicant": "applications"}
 
 # Menu per role, in order (approved mockups and plan section 1).
 MENUS = {
@@ -135,7 +139,17 @@ def screen_for_path(path):
     for key, (address, _label) in SCREENS.items():
         if path == address:
             return key
+    prefix = SCREENS["applications"][0] + "/"
+    if path.startswith(prefix) and is_reference(path[len(prefix):]):
+        return "applicant"
     return None
+
+
+def reference_from_path(path):
+    """The SQF reference in /hiring/applications/<reference>, or None."""
+    if screen_for_path(path) != "applicant":
+        return None
+    return path.rstrip("/").rsplit("/", 1)[1]
 
 
 def is_allowed_method(name):
@@ -163,3 +177,132 @@ def is_allowed_request(path, cmd=None):
     if path.startswith(_API_METHOD):
         return is_allowed_method(path[len(_API_METHOD):])
     return path.startswith(ALLOWED_PATH_PREFIXES)
+
+
+# --- Applicant data each role may receive (checkpoint 3) --------------------
+#
+# The API builds every reply from these sets, so a field a role may not see is
+# never sent at all (not just hidden on screen). Plan section 2 and section 7.
+
+# Applicant sections for the HR view (Admin, Manager, Auditor). Interviewers
+# get no applicant data until they have interviews (checkpoint 5).
+APPLICANT_SECTIONS = {
+    ADMIN: frozenset({"candidate", "personal", "qualifications", "experience", "salary",
+                      "documents", "declaration", "notes", "history"}),
+    MANAGER: frozenset({"candidate", "personal", "qualifications", "experience", "salary",
+                        "documents", "declaration", "notes", "history"}),
+    AUDITOR: frozenset({"candidate", "qualifications", "experience", "documents",
+                        "declaration", "notes", "history"}),
+}
+
+# Personal details: never in lists; shown only after Reveal (recorded).
+PERSONAL_FIELDS = ("date_of_birth", "phone_number", "father_husband_name",
+                   "address_line1", "address_line2", "city", "state", "pin_code")
+REVEAL_ROLES = frozenset({ADMIN, MANAGER})
+NOTE_WRITE_ROLES = frozenset({ADMIN, MANAGER})
+# Opening a New application moves it to Under review (decision 6).
+AUTO_REVIEW_ROLES = frozenset({ADMIN, MANAGER})
+
+# Columns of the Applications list (non-sensitive only).
+LIST_COLUMNS = ("reference", "applicant_name", "job_title", "stage", "experience_months",
+                "is_fresher", "ctet", "bed", "highest_qualification", "applied_at")
+LIST_SORTS = {
+    "applied": "applied_at",
+    "name": "applicant_name",
+    "reference": "reference",
+    "job": "job_title",
+    "stage": "stage",
+    "experience": "experience_months",
+}
+PAGE_SIZE = 25
+MAX_SEARCH_LENGTH = 80
+MAX_NOTE_LENGTH = 2000
+ACTIVE_STAGES = tuple(s for s in STAGES if s not in ("Joined", "Rejected"))
+APPLIED_PERIODS = ("today", "week", "30days")
+
+# Highest qualification shown in the list, best first (plan choice 2).
+QUALIFICATION_ORDER = ("post_graduation", "graduation", "class_xii")
+
+_REFERENCE = re.compile(r"^SQF-[0-9]{6}-[0-9A-Z]{6}$")
+
+
+def applicant_sections(roles):
+    """Union of the sections the user's HR roles may see."""
+    sections = set()
+    for role in hiring_roles(roles):
+        sections |= APPLICANT_SECTIONS.get(role, frozenset())
+    return frozenset(sections)
+
+
+def has_any(roles, allowed):
+    return bool(set(roles or ()) & allowed)
+
+
+def is_reference(value):
+    return isinstance(value, str) and bool(_REFERENCE.match(value))
+
+
+def highest_qualification(rows):
+    """rows: iterable of (level, qualification). Best of PG, graduation, XII."""
+    best = {}
+    for level, name in rows:
+        if level in QUALIFICATION_ORDER and level not in best and name:
+            best[level] = name
+    for level in QUALIFICATION_ORDER:
+        if level in best:
+            return best[level]
+    return ""
+
+
+def parse_list_args(args):
+    """Validate the Applications list query; raise ValueError on bad input.
+
+    Returns a dict with only known keys and safe values.
+    """
+    args = args or {}
+
+    def text(key, limit=40):
+        value = args.get(key)
+        if value is None or value == "":
+            return ""
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(key)
+        return value.strip()
+
+    stage = text("stage") or "active"
+    if stage not in ("active", "all") and stage not in STAGES:
+        raise ValueError("stage")
+    q = text("q", MAX_SEARCH_LENGTH)
+    job = text("job", 140)
+    yes_no = {}
+    for key in ("ctet", "bed"):
+        value = text(key)
+        if value not in ("", "yes", "no"):
+            raise ValueError(key)
+        yes_no[key] = value
+    years = {}
+    for key in ("exp_min", "exp_max"):
+        value = text(key, 3)
+        if value == "":
+            years[key] = None
+        elif value.isdigit() and int(value) <= 60:
+            years[key] = int(value)
+        else:
+            raise ValueError(key)
+    applied = text("applied")
+    if applied not in ("",) + APPLIED_PERIODS:
+        raise ValueError("applied")
+    sort = text("sort") or "applied"
+    if sort not in LIST_SORTS:
+        raise ValueError("sort")
+    order = text("order") or ("desc" if sort in ("applied", "experience") else "asc")
+    if order not in ("asc", "desc"):
+        raise ValueError("order")
+    page = text("page", 5) or "1"
+    if not page.isdigit() or not 1 <= int(page) <= 10000:
+        raise ValueError("page")
+    return {
+        "stage": stage, "q": q, "job": job, "ctet": yes_no["ctet"], "bed": yes_no["bed"],
+        "exp_min": years["exp_min"], "exp_max": years["exp_max"], "applied": applied,
+        "sort": sort, "order": order, "page": int(page),
+    }

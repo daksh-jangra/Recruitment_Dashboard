@@ -17,14 +17,14 @@
 {%- elif key == "audit" -%}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4h6l1 2h3v15H5V6h3z"/><path d="M9 12l2 2 4-4"/></svg>
 {%- endif -%}
 {%- endmacro %}
-<body data-screen="{{ screen | e }}" data-first-name="{{ first_name | e }}">
+<body data-screen="{{ screen | e }}" data-first-name="{{ first_name | e }}"{% if reference %} data-reference="{{ reference | e }}"{% endif %}>
 <div class="app">
   <aside class="side">
     <a class="brand" href="/hiring"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></a>
     <nav aria-label="Main">
       <ul class="nav">
         {%- for key, path, label in menu %}
-        <li><a href="{{ path | e }}"{% if key == screen %} aria-current="page"{% endif %}>{{ icon(key) }}{{ label | e }}{% if key == "applications" %}<span class="count" data-field="stages.New" title="New applications" hidden></span>{% endif %}</a></li>
+        <li><a href="{{ path | e }}"{% if key == menu_key %} aria-current="page"{% endif %}>{{ icon(key) }}{{ label | e }}{% if key == "applications" %}<span class="count" data-field="stages.New" title="New applications" hidden></span>{% endif %}</a></li>
         {%- endfor %}
       </ul>
     </nav>
@@ -38,6 +38,10 @@
   <main class="main">
     {%- if screen == "home" %}
     {% include "templates/hiring/home.html" %}
+    {%- elif screen == "applications" %}
+    {% include "templates/hiring/applications.html" %}
+    {%- elif screen == "applicant" %}
+    {% include "templates/hiring/applicant.html" %}
     {%- else %}
     {% include "templates/hiring/placeholder.html" %}
     {%- endif %}

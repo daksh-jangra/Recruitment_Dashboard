@@ -15,11 +15,13 @@ import frappe
 
 from recruitment_dashboard import __version__
 from recruitment_dashboard.hiring.rules import (
+    MENU_PARENT,
     SCREENS,
     can_open,
     hiring_roles,
     landing_screen,
     menu_for,
+    reference_from_path,
     role_label,
     screen_for_path,
 )
@@ -27,7 +29,6 @@ from recruitment_dashboard.hiring.rules import (
 no_cache = 1
 
 PLACEHOLDER_NOTES = {
-    "applications": "The application list arrives in checkpoint 3.",
     "interviews": "Interview scheduling arrives in checkpoint 5.",
     "settings": "Settings (job posts and the HR team) arrive in a later checkpoint.",
     "audit": "The audit log arrives in checkpoint 7.",
@@ -60,9 +61,17 @@ def get_context(context):
     if not can_open(screen, roles):
         raise frappe.PermissionError("Not permitted.")
 
+    reference = None
+    if screen == "applicant":
+        reference = reference_from_path(path)
+        # 404 for an unknown reference (same answer whatever the reason).
+        if not frappe.db.exists("Job Applicant", {"reference_number": reference}):
+            raise frappe.PageDoesNotExistError
+
     full_name = frappe.db.get_value("User", frappe.session.user, "full_name") or frappe.session.user
     menu = menu_for(roles)
-    label = dict((key, item_label) for key, _path, item_label in menu).get(screen, SCREENS[screen][1])
+    menu_key = MENU_PARENT.get(screen, screen)
+    label = dict((key, item_label) for key, _path, item_label in menu).get(menu_key, SCREENS[menu_key][1])
 
     # Frappe creates a session's CSRF token only on demand, and skips the CSRF
     # check while none exists (frappe/auth.py validate_csrf_token). Create it
@@ -72,6 +81,8 @@ def get_context(context):
 
     context.no_cache = 1
     context.screen = screen
+    context.menu_key = menu_key
+    context.reference = reference
     context.screen_label = label
     context.menu = menu
     context.full_name = full_name
@@ -79,5 +90,6 @@ def get_context(context):
     context.role_label = role_label(roles)
     context.placeholder_note = PLACEHOLDER_NOTES.get(screen, "")
     context.asset_version = __version__
-    context.title = f"{label} - Sequoia HR"
+    # The reference, not the applicant's name, so names stay out of browser history.
+    context.title = f"{reference or label} - Sequoia HR"
     return context

@@ -74,6 +74,11 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(rules.screen_for_path("/hiring/applications"), "applications")
         self.assertIsNone(rules.screen_for_path("/hiring/nope"))
         self.assertIsNone(rules.screen_for_path("/hiring/applications/x"))
+        self.assertEqual(rules.screen_for_path("/hiring/applications/SQF-261202-7K3M9Q"), "applicant")
+        self.assertEqual(rules.reference_from_path("/hiring/applications/SQF-261202-7K3M9Q"), "SQF-261202-7K3M9Q")
+        self.assertIsNone(rules.screen_for_path("/hiring/applications/candidate@example.invalid"))
+        self.assertIsNone(rules.screen_for_path("/hiring/applications/SQF-261202-7K3M9Q/x"))
+        self.assertIsNone(rules.reference_from_path("/hiring/applications"))
 
 
 class GuardRuleTests(unittest.TestCase):
@@ -120,6 +125,62 @@ class GuardRuleTests(unittest.TestCase):
                 self.assertTrue(rules.is_allowed_request(path, cmd="logout"))
         self.assertTrue(rules.is_allowed_request("/hiring", cmd=""))
         self.assertTrue(rules.is_allowed_request("/hiring", cmd=None))
+
+
+class ApplicantFieldRuleTests(unittest.TestCase):
+    def test_sections_per_role(self):
+        full = {"candidate", "personal", "qualifications", "experience", "salary",
+                "documents", "declaration", "notes", "history"}
+        self.assertEqual(set(rules.applicant_sections([ADMIN])), full)
+        self.assertEqual(set(rules.applicant_sections([MANAGER])), full)
+        auditor = rules.applicant_sections([AUDITOR])
+        self.assertNotIn("personal", auditor)   # decision 3
+        self.assertNotIn("salary", auditor)
+        self.assertEqual(rules.applicant_sections([INTERVIEWER]), frozenset())
+        self.assertEqual(rules.applicant_sections(["System Manager"]), frozenset())
+
+    def test_only_admin_and_manager_reveal_write_notes_and_auto_review(self):
+        for allowed in (rules.REVEAL_ROLES, rules.NOTE_WRITE_ROLES, rules.AUTO_REVIEW_ROLES):
+            self.assertEqual(allowed, {ADMIN, MANAGER})
+
+    def test_list_never_has_personal_or_contact_columns(self):
+        for field in rules.PERSONAL_FIELDS + ("email_id", "current_ctc_lpa", "expected_ctc_lpa", "name"):
+            self.assertNotIn(field, rules.LIST_COLUMNS)
+
+    def test_reference_format(self):
+        self.assertTrue(rules.is_reference("SQF-261202-7K3M9Q"))
+        for bad in ("candidate@example.invalid", "SQF-261202-7k3m9q", "SQF-261202-7K3M9Q ",
+                    "SQF-26120-7K3M9Q", "' or 1=1 --", "", None, 5):
+            self.assertFalse(rules.is_reference(bad), bad)
+
+    def test_highest_qualification(self):
+        rows = [("class_x", "Class X"), ("class_xii", "Class XII"), ("graduation", "B.Sc."),
+                ("bed", "B.Ed."), ("post_graduation", "M.Sc.")]
+        self.assertEqual(rules.highest_qualification(rows), "M.Sc.")
+        self.assertEqual(rules.highest_qualification(rows[:3]), "B.Sc.")
+        self.assertEqual(rules.highest_qualification([("class_x", "Class X")]), "")
+
+    def test_list_args_defaults(self):
+        args = rules.parse_list_args({})
+        self.assertEqual((args["stage"], args["sort"], args["order"], args["page"]),
+                         ("active", "applied", "desc", 1))
+
+    def test_list_args_accepts_valid_values(self):
+        args = rules.parse_list_args({"stage": "On hold", "ctet": "yes", "bed": "no", "exp_min": "2",
+                                      "exp_max": "10", "applied": "week", "sort": "name",
+                                      "order": "asc", "page": "3", "q": " Meera "})
+        self.assertEqual(args["stage"], "On hold")
+        self.assertEqual((args["exp_min"], args["exp_max"], args["page"], args["q"]), (2, 10, 3, "Meera"))
+
+    def test_list_args_refuses_bad_values(self):
+        bad = [{"stage": "Hired"}, {"ctet": "maybe"}, {"exp_min": "-1"}, {"exp_max": "1e3"},
+               {"exp_min": "61"}, {"applied": "year"}, {"sort": "email_id"}, {"sort": "date_of_birth"},
+               {"order": "desc; drop table x"}, {"page": "0"}, {"page": "abc"},
+               {"q": "x" * (rules.MAX_SEARCH_LENGTH + 1)}, {"q": ["a"]}, {"stage": {"a": 1}}]
+        for args in bad:
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    rules.parse_list_args(args)
 
 
 class HooksAndFilesTests(unittest.TestCase):
