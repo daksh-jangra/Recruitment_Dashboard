@@ -70,10 +70,13 @@ Sign in at <http://127.0.0.1:8090> as `Administrator` with
 python3 local-frappe/tests/test_ingest_e2e.py
 ```
 
-Sends real signed requests with fake data and checks the database, private
-files, permissions, logs and secrets. Each test states the required
-behaviour; a FAIL is a defect. Results and explanations:
-`docs/phase2_checkpoint2_report.md`.
+Sends real signed requests in the plugin's outbox format (`sqf-outbox-v1`,
+built by `ops/build_ingest_example.py`) with fake data, and checks the
+database, private files, permissions, parallel duplicates, rollback, size
+limits, logs and secrets (77 checks). Each test states the required behaviour;
+a FAIL is a defect. It changes some System Settings during the rollback test
+and puts them back afterwards. Results and explanations:
+`docs/phase2_checkpoint3_report.md` (earlier: `docs/phase2_checkpoint2_report.md`).
 
 ## Security and version checks
 
@@ -98,7 +101,7 @@ Exit code 0 means every check passed. It checks that:
 - libmagic works (needed for upload content checks) and nginx's request-size
   limit matches `.env`.
 
-The offline unit tests for the app are unchanged:
+The offline unit tests for the app (no site needed):
 
 ```sh
 python3 -m unittest discover -s dashboard-app/tests -v

@@ -74,7 +74,7 @@ document; they will be entered from the live site with HR's confirmation.
 | B2 | Date of birth | Yes | Date (`YYYY-MM-DD`; `DD/MM/YYYY` also accepted on the server and normalised) | Real calendar date. Age in completed years on the submission date must be within the post's range. Default 18–70; posts on the Careers page with an age limit use it ("Below 40" = at most 39; Multi-Tasking Staff 18–25). Out of range: "This post is open to applicants aged 18 to 39. Check your date of birth or choose another post." (**[Decide]** Q7 — cut-off date to be confirmed by HR.) |
 | B3 | Father's / Husband's name | Yes | Text | Same rules as B1. |
 | B4 | Mobile number | Yes | Tel | Indian mobile: optional `+91` or leading `0`, then 10 digits starting 6–9. Spaces and hyphens ignored. Stored as `+91XXXXXXXXXX`. (International numbers: **[Decide]** Q8.) |
-| B5 | Email address | Yes | Email | ≤ 254 characters; one `@`; local part ≤ 64; domain with at least one dot. Stored trimmed; domain lower-cased. |
+| B5 | Email address | Yes | Email | ≤ 140 characters (the size of the HR dashboard's email field); one `@`; local part ≤ 64; domain with at least one dot. Stored trimmed; domain lower-cased. |
 | B6 | Confirm email address | Yes | Email | Must equal B5 (case-insensitive). Not stored. |
 
 ## 5. Section C — Address

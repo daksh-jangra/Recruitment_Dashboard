@@ -9,10 +9,12 @@
  *   submissions/<uuid>/files/<random>.<ext>
  *   refs/<reference>                     reservation, contains the uuid
  *   tmp/                                 staging; renamed into place
+ *   locks/<uuid>.lock                    held while a delivery is running
  *
  * Each submission is written to tmp/ and then renamed into submissions/, so
- * a reader never sees a half-written application. Delivery to the dashboard
- * is a later phase and is not implemented here.
+ * a reader never sees a half-written application. SQF_Sender delivers each
+ * one to the HR dashboard and then removes it with remove_submission(); the
+ * refs/ entry stays so a reference is never issued twice.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -43,7 +45,7 @@ final class SQF_Outbox {
 			}
 		}
 		$this->dir = $real;
-		foreach ( array( 'submissions', 'refs', 'tmp' ) as $sub ) {
+		foreach ( array( 'submissions', 'refs', 'tmp', 'locks' ) as $sub ) {
 			$this->ensure_dir( $this->dir . '/' . $sub );
 		}
 	}
@@ -156,6 +158,85 @@ final class SQF_Outbox {
 		}
 
 		return array( 'status' => 'stored', 'meta' => $meta );
+	}
+
+	// ------------------------------------------------------------------------
+	// Delivery support (used by SQF_Sender)
+	// ------------------------------------------------------------------------
+
+	/** @return string[] UUIDs of stored submissions, oldest first. */
+	public function uuids() {
+		$found = array();
+		foreach ( glob( $this->dir . '/submissions/*', GLOB_ONLYDIR ) ?: array() as $path ) {
+			$uuid = basename( $path );
+			if ( SQF_Security::is_uuid4( $uuid ) ) {
+				$found[ $uuid ] = (int) @filemtime( $path . '/meta.json' ); // phpcs:ignore
+			}
+		}
+		asort( $found );
+		return array_keys( $found );
+	}
+
+	/** Directory of a stored submission, or null. */
+	public function submission_dir( $uuid ) {
+		if ( ! SQF_Security::is_uuid4( $uuid ) || ! is_dir( $this->dir . '/submissions/' . $uuid ) ) {
+			return null;
+		}
+		return $this->dir . '/submissions/' . $uuid;
+	}
+
+	/** Replaces meta.json atomically (write a temporary file, then rename). */
+	public function update_meta( $uuid, array $meta ) {
+		$dir = $this->submission_dir( $uuid );
+		if ( null === $dir ) {
+			throw new SQF_Outbox_Exception( 'submission_missing' );
+		}
+		$tmp = $dir . '/.meta-' . bin2hex( random_bytes( 6 ) ) . '.json';
+		$this->write_json( $tmp, $meta );
+		if ( ! @rename( $tmp, $dir . '/meta.json' ) ) { // phpcs:ignore
+			@unlink( $tmp ); // phpcs:ignore
+			throw new SQF_Outbox_Exception( 'write_failed' );
+		}
+	}
+
+	/**
+	 * Takes the delivery lock for one submission without waiting.
+	 *
+	 * @return resource|null Lock handle, or null if another process holds it.
+	 */
+	public function lock( $uuid ) {
+		if ( ! SQF_Security::is_uuid4( $uuid ) ) {
+			return null;
+		}
+		$handle = @fopen( $this->dir . '/locks/' . $uuid . '.lock', 'c' ); // phpcs:ignore
+		if ( ! $handle ) {
+			return null;
+		}
+		if ( ! flock( $handle, LOCK_EX | LOCK_NB ) ) {
+			fclose( $handle );
+			return null;
+		}
+		return $handle;
+	}
+
+	/** @param resource $handle From lock(). */
+	public function unlock( $handle, $uuid ) {
+		flock( $handle, LOCK_UN );
+		fclose( $handle );
+		if ( ! $this->submission_dir( $uuid ) ) {
+			@unlink( $this->dir . '/locks/' . $uuid . '.lock' ); // phpcs:ignore
+		}
+	}
+
+	/** Deletes a delivered submission, its files and its lock file; refs/ is kept. */
+	public function remove_submission( $uuid ) {
+		$dir = $this->submission_dir( $uuid );
+		if ( null !== $dir ) {
+			$this->remove_tree( $dir );
+			// Safe while locked: a process that still opens the old lock file
+			// finds the submission gone and stops.
+			@unlink( $this->dir . '/locks/' . $uuid . '.lock' ); // phpcs:ignore
+		}
 	}
 
 	// ------------------------------------------------------------------------

@@ -194,6 +194,7 @@ final class SQF_Form {
 					'files'     => (string) count( $files['files'] ),
 				)
 			);
+			SQF_Delivery::queue( $meta['submission_uuid'] );
 		} else {
 			SQF_Security::log( 'duplicate', array( 'uuid' => $uuid, 'reference' => $meta['reference'] ) );
 		}
@@ -375,8 +376,8 @@ final class SQF_Form {
 		self::input( 'dob', 'Date of birth', $v, $errors, array( 'required' => true, 'type' => 'date', 'autocomplete' => 'bday', 'hint' => 'For example 15/08/1995.' ) );
 		self::input( 'parent_name', "Father's / Husband's name", $v, $errors, array( 'required' => true, 'maxlength' => 140 ) );
 		self::input( 'mobile', 'Mobile number', $v, $errors, array( 'required' => true, 'type' => 'tel', 'autocomplete' => 'tel-national', 'hint' => '10-digit Indian mobile number.', 'maxlength' => 20 ) );
-		self::input( 'email', 'Email address', $v, $errors, array( 'required' => true, 'type' => 'email', 'autocomplete' => 'email', 'maxlength' => 254 ) );
-		self::input( 'email_confirm', 'Confirm email address', $v, $errors, array( 'required' => true, 'type' => 'email', 'autocomplete' => 'off', 'maxlength' => 254 ) );
+		self::input( 'email', 'Email address', $v, $errors, array( 'required' => true, 'type' => 'email', 'autocomplete' => 'email', 'maxlength' => 140 ) );
+		self::input( 'email_confirm', 'Confirm email address', $v, $errors, array( 'required' => true, 'type' => 'email', 'autocomplete' => 'off', 'maxlength' => 140 ) );
 		self::fieldset_close();
 
 		// C. Address.

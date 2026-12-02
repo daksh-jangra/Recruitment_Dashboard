@@ -34,6 +34,9 @@ docker compose exec -T wordpress php /opt/sqf-tests/unit.php || status=1
 echo
 echo "### HTTP security tests (page id $PAGE_ID)"
 docker compose exec -T -e SQF_PAGE_ID="$PAGE_ID" wordpress php /opt/sqf-tests/http.php || status=1
+echo
+echo "### Delivery to the HR dashboard (WordPress cron, admin page; fake dashboard)"
+wp eval-file /opt/sqf-tests/delivery.php || status=1
 
 echo
 echo "### Container (Apache/PHP) log contains no applicant data"

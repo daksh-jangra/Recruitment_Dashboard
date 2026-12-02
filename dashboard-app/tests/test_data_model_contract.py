@@ -66,15 +66,58 @@ class ApplicantDataModelTests(unittest.TestCase):
         fields = {field["fieldname"]: field for field in self.custom_fields}
         expected_insertions = {
             "candidate_details_section": "job_title",
-            "qualifications_section": "address",
+            "qualifications_section": "pin_code",
             "experience_section": "qualifications",
-            "declaration_section": "experiences",
-            "submission_metadata_section": "declaration_signature",
+            "employment_section": "experiences",
+            "documents_section": "notice_period",
+            "declaration_section": "doc_experience_2",
+            "submission_metadata_section": "talent_pool_consent",
         }
 
         for fieldname, insert_after in expected_insertions.items():
             with self.subTest(fieldname=fieldname):
                 self.assertEqual(fields[fieldname]["insert_after"], insert_after)
+
+    def test_custom_fields_form_one_unbroken_chain(self):
+        # Each field is placed after the previous one, starting at the HRMS
+        # field job_title, so Frappe shows them in this order.
+        previous = "job_title"
+        for field in self.custom_fields:
+            self.assertEqual(field["insert_after"], previous, field["fieldname"])
+            self.assertEqual(field["name"], "Job Applicant-" + field["fieldname"])
+            self.assertEqual(field["module"], "Recruitment Dashboard")
+            previous = field["fieldname"]
+
+    def test_old_combined_address_field_is_gone(self):
+        fieldnames = {field["fieldname"] for field in self.custom_fields}
+        self.assertNotIn("address", fieldnames)
+        patches = (PACKAGE_ROOT / "patches.txt").read_text()
+        self.assertIn("recruitment_dashboard.patches.v0_2.remove_combined_address_field", patches)
+        self.assertTrue((PACKAGE_ROOT / "patches" / "v0_2" / "remove_combined_address_field.py").is_file())
+
+    def test_every_uploaded_file_has_an_attach_field(self):
+        fields = {field["fieldname"]: field for field in self.custom_fields}
+        api_source = (PACKAGE_ROOT / "api.py").read_text()
+        for slot in ("marksheet", "degree", "bedctet", "experience"):
+            for position in (1, 2):
+                name = f"doc_{slot}_{position}"
+                with self.subTest(field=name):
+                    self.assertEqual(fields[name]["fieldtype"], "Attach")
+        self.assertEqual(fields["applicant_photo"]["fieldtype"], "Attach Image")
+        self.assertEqual(fields["declaration_signature"]["fieldtype"], "Attach Image")
+        # The CV goes into HRMS's own resume_attachment field.
+        self.assertIn('("doc_cv", 1): "resume_attachment"', api_source)
+
+    def test_declaration_and_submission_metadata_are_read_only(self):
+        fields = {field["fieldname"]: field for field in self.custom_fields}
+        for name in (
+            "declaration_text_version", "declaration_text", "declaration_accepted",
+            "declaration_typed_name", "declaration_signature", "submission_uuid",
+            "reference_number", "form_version", "job_category", "submitted_at",
+            "received_at", "submitted_ip",
+        ):
+            with self.subTest(field=name):
+                self.assertEqual(fields[name].get("read_only"), 1)
 
     def test_tables_link_to_child_doctypes(self):
         fields = {field["fieldname"]: field for field in self.custom_fields}
@@ -102,6 +145,7 @@ class ApplicantDataModelTests(unittest.TestCase):
         self.assertEqual(
             qualification_fields,
             {
+                "level",
                 "qualification",
                 "board_institute_university",
                 "passing_year",
@@ -115,11 +159,15 @@ class ApplicantDataModelTests(unittest.TestCase):
                 "designation",
                 "organization",
                 "post_held",
-                "from_date",
-                "to_date",
+                "from_month",
+                "to_month",
+                "current",
+                "total_months",
                 "total",
             },
         )
+        for doctype in self.doctypes.values():
+            self.assertEqual(doctype["field_order"], [f["fieldname"] for f in doctype["fields"]])
 
     def test_application_metadata_and_declaration_fields_exist(self):
         fieldnames = {field["fieldname"] for field in self.custom_fields}
@@ -127,7 +175,20 @@ class ApplicantDataModelTests(unittest.TestCase):
             {
                 "date_of_birth",
                 "father_husband_name",
-                "address",
+                "address_line1",
+                "address_line2",
+                "city",
+                "state",
+                "pin_code",
+                "is_fresher",
+                "total_experience_months",
+                "current_ctc_lpa",
+                "expected_ctc_lpa",
+                "notice_period",
+                "talent_pool_consent",
+                "form_version",
+                "job_category",
+                "received_at",
                 "declaration_text",
                 "declaration_text_version",
                 "declaration_accepted",

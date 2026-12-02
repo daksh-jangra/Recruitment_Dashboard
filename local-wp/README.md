@@ -50,13 +50,43 @@ Exit code 0 means every check passed. It checks that:
   `www-data`, mode 700;
 - the web server cannot write to WordPress core files.
 
+## Connecting to the local HR dashboard
+
+By default the plugin sends nothing: applications wait in the local outbox.
+To send them to the local Frappe dashboard (`local-frappe/`), start the
+dashboard first, then from the project root:
+
+```sh
+local-wp/connect-dashboard.sh
+```
+
+This joins the WordPress container to the `sqf-integration` Docker network
+(`compose.dashboard.yaml`; no new ports are published) and writes four lines
+into the gitignored `local-wp/.env`: `COMPOSE_FILE`, the dashboard URL
+(`http://frappe:8080/...`, reachable only on that private Docker network), the
+signing secret copied from `local-frappe/.env`, and `SQF_INGEST_ALLOW_HTTP=1`
+(allowed **locally only**; a real server must use `https://`). Undo it with
+`local-wp/connect-dashboard.sh --undo`.
+
+WP-Cron does not run on its own in this container, so trigger delivery by
+hand:
+
+```sh
+cd local-wp && docker compose exec -u www-data wordpress wp cron event run --due-now
+```
+
+The **Tools → Application delivery** page in wp-admin shows waiting and failed
+applications.
+
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `compose.yaml` | `db` (MariaDB) and `wordpress` services; named volumes for data, uploads, outbox, and logs |
+| `compose.dashboard.yaml` | Optional: joins `wordpress` to the `sqf-integration` network (used by `connect-dashboard.sh`) |
+| `connect-dashboard.sh` | Connects to / disconnects from the local HR dashboard |
 | `Dockerfile` | PHP 8.0.15 + Apache, WordPress 6.8.5 and WP-CLI 2.12.0 pinned by checksum |
-| `wp-config.php` | Reads every setting and secret from environment variables; no secrets in the file |
+| `wp-config.php` | Reads every setting and secret from environment variables (including the dashboard URL and signing secret); no secrets in the file |
 | `php-local.ini` | Upload/runtime limits, taken from `.env` |
 | `.env.example` | Template for `.env` (gitignored) |
 | `../wp-plugin/sqf-application-form/` | The plugin, mounted read-only as `wp-content/plugins/sqf-application-form` |

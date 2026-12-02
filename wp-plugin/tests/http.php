@@ -316,4 +316,13 @@ t_eq( count( $tmp_left ), 0, 'outbox staging area is empty' );
 $web = http( 'GET', 'http://localhost:8080/wp-content/plugins/sqf-application-form/includes/class-sqf-config.php' );
 t_ok( '' === trim( $web['body'] ), 'plugin PHP files output nothing when requested directly' );
 
+t_section( 'Delivery admin action' );
+$before = glob( '/var/sqf-outbox/submissions/*/meta.json' );
+$hashes = array_map( 'md5_file', $before );
+foreach ( array( 'deliver_now', 'resend' ) as $task ) {
+	$anon = http( 'POST', 'http://localhost:8080/wp-admin/admin-post.php', array( 'action' => 'sqf_delivery', 'task' => $task, 'uuid' => '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b', '_wpnonce' => 'x' ) );
+	t_ok( 400 === $anon['status'] && false === stripos( $anon['headers'], 'sqf_result' ), "logged-out {$task} request is rejected (400, nothing run)", 'status ' . $anon['status'] );
+}
+t_ok( $hashes === array_map( 'md5_file', glob( '/var/sqf-outbox/submissions/*/meta.json' ) ), 'no stored application was touched' );
+
 t_finish();

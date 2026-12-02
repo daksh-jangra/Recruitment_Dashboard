@@ -1,173 +1,177 @@
-# WordPress-to-Frappe ingest API
+# WordPress-to-Frappe ingest API (`sqf-outbox-v1`)
 
-## Contract
+The WordPress plugin keeps each application in its private outbox
+(`submission.json`, `meta.json` and `files/`). The dashboard accepts that
+format as it is, so the plugin sends exactly what it stored.
 
-The endpoint is:
+## Request
 
 ```text
 POST /api/method/recruitment_dashboard.api.ingest
-Content-Type: multipart/form-data
+Content-Type: multipart/form-data; boundary=…
+X-Recruitment-Timestamp: <Unix seconds>
+X-Recruitment-Signature: <lowercase hex HMAC-SHA256>
 ```
 
-The only form field is `payload`, containing JSON. The only file fields are
-`signature` (exactly one PNG/JPEG) and optional repeated `documents` (PDF,
-PNG, or JPEG). The payload uses the record shape in `dashboard-app/README.md`;
-unknown keys are rejected. It accepts 1–50 qualification rows, 0–50 experience
-rows, and up to 20 documents. The source Job Opening must already exist.
+Multipart parts:
 
-The request is signed over the exact bytes sent, including multipart boundaries:
+| Part | Content |
+| --- | --- |
+| `payload` (form field) | The exact bytes of the outbox `submission.json` (UTF-8 JSON, at most 512 KB). |
+| One file part per `files[]` entry | Field name = the entry's `slot`; filename = its `stored_name`; content = the stored file. |
+
+The payload has `"schema": "sqf-outbox-v1"` and exactly the keys the plugin
+writes (unknown or missing keys are rejected). Each `files[]` entry gives
+`slot`, `stored_name`, `mime`, `size` and `sha256`; the dashboard checks that
+every file part matches its entry exactly, byte for byte.
+
+| Slot | Count | Types |
+| --- | --- | --- |
+| `doc_cv` | exactly 1 | PDF |
+| `doc_photo` | exactly 1 | JPEG, PNG |
+| `signature` | exactly 1 | JPEG, PNG |
+| `doc_marksheet`, `doc_degree`, `doc_bedctet`, `doc_experience` | 0–2 each | PDF, JPEG, PNG |
+
+Limits: 5,000,000 bytes per file, 20,000,000 bytes for all files, 10 files.
+The same limits are in the plugin; `dashboard-app/tests/test_plugin_contract.py`
+fails if the two sides drift apart.
+
+### Signature
 
 ```text
 HMAC-SHA256(secret, ASCII(timestamp) + "." + raw_request_body)
 ```
 
-Send the Unix timestamp in `X-Recruitment-Timestamp` and the lowercase hex
-digest in `X-Recruitment-Signature`. Timestamps older than five minutes or more
-than 60 seconds in the future are rejected. The future-skew allowance is a
-local assumption to verify. Reusing the same signed submission UUID returns
-the existing application ID and reference number.
+The body is signed exactly as sent, including multipart boundaries.
+Timestamps older than 300 seconds, or more than 60 seconds in the future, are
+rejected. The future allowance is a local assumption to verify.
 
-Configuration comes from the environment:
+### File checks
+
+Every file is inspected, not trusted:
+
+- The real type is detected from the content (`python-magic`, which needs the
+  system `libmagic`; if it is missing, the endpoint refuses with 503 rather than
+  skipping the check).
+- PDFs are opened with `pypdf`. Encrypted, damaged, or active-content PDFs
+  (JavaScript, Launch actions, embedded media or XFA forms) are refused.
+- Images are decoded with Pillow and limited to 40 million pixels.
+
+## Responses
+
+Success (HTTP 200):
+
+```json
+{"message": {"submission_uuid": "…", "reference": "SQF-…", "status": "created"}}
+```
+
+`status` is `duplicate` when the same submission was already received. The
+application is not created twice. The Job Applicant record is named by the
+`SQF-…` reference. The sender deletes its local copy only when **both** the UUID
+and the reference in the reply match what it sent.
+
+Errors give a short code (never applicant data) and an HTTP status:
+
+| HTTP | Meaning | Plugin sender does |
+| --- | --- | --- |
+| 400 | Payload or file list is wrong | Marks it **failed** (needs a person) |
+| 401 | Signature missing, wrong or expired | Retries later |
+| 409 | Same UUID or reference, different content | Marks it **failed** |
+| 413 | Too large | Marks it **failed** |
+| 415 | File type or content refused | Marks it **failed** |
+| 422 | Job Opening missing or closed | Marks it **failed** |
+| 429 | Rate limit | Retries later |
+| 503 | Dashboard not configured | Retries later |
+| 500 | Unexpected error (`internal_error`); nothing is kept | Retries later |
+
+Network errors and replies that do not match also lead to a retry. Retries
+wait 1 minute, then 2, 4, 8 … up to 6 hours (±20% random spread), for up to
+15 attempts (about 45 hours) before the application is marked failed. An
+administrator can resend a failed application from **Tools → Application
+delivery** in wp-admin.
+
+## Dashboard configuration (environment)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `RECRUITMENT_INGEST_HMAC_SECRET` | Required | Shared HMAC secret, at least 32 bytes. |
-| `RECRUITMENT_INGEST_USER` | Required | Enabled Frappe service user, not `Administrator` or `Guest`. |
-| `RECRUITMENT_MAX_UPLOAD_BYTES` | `5000000` | Maximum bytes per file (5 MB). |
-| `RECRUITMENT_MAX_REQUEST_BYTES` | `26214400` | Maximum total multipart body bytes (25 MiB). |
-| `RECRUITMENT_INGEST_RATE_LIMIT` | `10` | Requests per signed applicant IP within the window. |
-| `RECRUITMENT_INGEST_RATE_WINDOW` | `60` | Rate-limit window in seconds. |
+| `RECRUITMENT_INGEST_HMAC_SECRET` | Required | Shared secret, at least 32 bytes. |
+| `RECRUITMENT_INGEST_USER` | Required | Service user that creates the records. |
+| `RECRUITMENT_MAX_REQUEST_BYTES` | `26214400` | Largest request body (25 MiB). |
+| `RECRUITMENT_INGEST_RATE_LIMIT` | `10` | Requests per applicant IP per window. |
+| `RECRUITMENT_INGEST_RATE_WINDOW` | `60` | Window in seconds. |
 
-Frappe's request-size limit and the reverse proxy must also be configured to
-allow no more than the chosen total-body limit. `python-magic` and the system
-`libmagic` library are required; missing MIME detection fails closed.
-The endpoint itself does not log applicant payloads or filenames. Review
-Frappe, reverse-proxy, and error-snapshot logging in the local stack before
-claiming the whole deployment meets the no-PII-in-logs requirement.
+The service user must be an enabled **Website User** that has only the
+`Recruitment Ingest` role and no API key. The endpoint checks this on every
+request and refuses with 503 otherwise. A permission hook lets this user create
+File records only while an ingest is running; it can never read, change or list
+them.
 
-The configured service user must be an enabled `Website User` (the custom role
-must not grant Desk access), have only the
-`Recruitment Ingest` role, and have API access disabled. That role needs Job
-Applicant create permission, owner-scoped write permission for new applicants
-(to attach files), and File create permission. It must not have Job Applicant
-global write, read, delete, submit, cancel, amend, import, report, export,
-print, email, or share permission. The endpoint checks these conditions. A Frappe `has_permission` hook additionally blocks
-this user from reading, changing, or deleting any File record, and a
-`permission_query_conditions` hook hides File rows from list queries. Uploads
-use Frappe's `save_file` internally after the Job Applicant write check. Do
-not give the account interactive credentials or generate Frappe API keys/secrets.
+## WordPress configuration (wp-config.php, values from the environment)
+
+| Constant | Purpose |
+| --- | --- |
+| `SQF_DASHBOARD_INGEST_URL` | Full URL of the endpoint above. Must be `https://`. |
+| `SQF_INGEST_HMAC_SECRET` | The same shared secret. Never stored in the database. |
+| `SQF_INGEST_ALLOW_HTTP` | Local Docker only: allows a plain `http://` URL. |
 
 ## Tests
 
 From the project root:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s dashboard-app/tests -v
+python3 -m unittest discover -s dashboard-app/tests -v
 ```
-
-These are pure security/validation tests with fake data. They do not need a
-Frappe site. The API itself still needs an end-to-end test in the local Compose
-stack after that stack and its least-privilege user are configured.
-TODO(verify): On a local Frappe v15 site, verify the Role Permission Manager
-setup, the File permission hook, and direct private-file download denial for
-the ingest user before treating the endpoint as deployment-ready.
-
-## Curl examples
-
-Set `INGEST_URL` to the local API address. The fake request uses a placeholder
-Job Opening; replace it with an existing fake Job Opening in the test site.
-`RECRUITMENT_INGEST_HMAC_SECRET`
-must be exported in the shell for the signing helper. Never put a real secret
-in the command history.
-
-Build an exact body and sign the bytes that curl will send:
 
 ```sh
-BODY_FILE="$(mktemp)"
-python3 ops/build_ingest_example.py \
-  --case valid \
-  --job-opening "$FAKE_JOB_OPENING" \
-  --output "$BODY_FILE"
-TIMESTAMP="$(date +%s)"
-SIGNATURE="$(python3 ops/sign_ingest_request.py "$TIMESTAMP" "$BODY_FILE")"
+python3 local-frappe/tests/test_ingest_e2e.py
 ```
-
-**Valid submission:**
 
 ```sh
-curl --request POST "$INGEST_URL" \
-  --header "Content-Type: multipart/form-data; boundary=----RecruitmentDashboardBoundary7MA4YWxk" \
-  --header "X-Recruitment-Timestamp: $TIMESTAMP" \
-  --header "X-Recruitment-Signature: $SIGNATURE" \
-  --data-binary "@$BODY_FILE"
+sh wp-plugin/tests/run.sh
 ```
 
-**Bad signature:** reuse the valid body but send a deliberately invalid digest.
+The first runs without a dashboard. The second needs the local Frappe stack
+(`local-frappe/README.md`). The third needs the local WordPress stack
+(`local-wp/README.md`). All three use only fake data.
+
+## Curl examples (local stack only)
+
+These send fake applications to the local dashboard at
+`http://127.0.0.1:8090`. Load the local secret into the shell first. It comes
+from the gitignored `local-frappe/.env`, so it does not end up in your shell
+history:
 
 ```sh
-curl --request POST "$INGEST_URL" \
-  --header "Content-Type: multipart/form-data; boundary=----RecruitmentDashboardBoundary7MA4YWxk" \
-  --header "X-Recruitment-Timestamp: $TIMESTAMP" \
-  --header "X-Recruitment-Signature: 0000000000000000000000000000000000000000000000000000000000000000" \
-  --data-binary "@$BODY_FILE"
+set -a; . local-frappe/.env; set +a
 ```
-
-**Stale replay:** sign the same body with a timestamp older than five minutes.
 
 ```sh
-STALE_TIMESTAMP="$(( $(date +%s) - 301 ))"
-STALE_SIGNATURE="$(python3 ops/sign_ingest_request.py "$STALE_TIMESTAMP" "$BODY_FILE")"
-curl --request POST "$INGEST_URL" \
-  --header "Content-Type: multipart/form-data; boundary=----RecruitmentDashboardBoundary7MA4YWxk" \
-  --header "X-Recruitment-Timestamp: $STALE_TIMESTAMP" \
-  --header "X-Recruitment-Signature: $STALE_SIGNATURE" \
-  --data-binary "@$BODY_FILE"
+INGEST_URL="http://hr.localhost:8090/api/method/recruitment_dashboard.api.ingest"
 ```
 
-**Duplicate:** send the exact valid request a second time within five minutes;
-the same application ID and reference number should be returned.
+Build a fake body and sign it (the builder prints the `Content-Type` header to
+use):
 
 ```sh
-curl --request POST "$INGEST_URL" \
-  --header "Content-Type: multipart/form-data; boundary=----RecruitmentDashboardBoundary7MA4YWxk" \
-  --header "X-Recruitment-Timestamp: $TIMESTAMP" \
-  --header "X-Recruitment-Signature: $SIGNATURE" \
-  --data-binary "@$BODY_FILE"
+BODY_FILE="$(mktemp)"; CT="$(python3 ops/build_ingest_example.py --case valid --output "$BODY_FILE")"; TS="$(date +%s)"; SIG="$(python3 ops/sign_ingest_request.py "$TS" "$BODY_FILE")"
 ```
 
-**Oversized file:** the builder includes a fake PDF larger than 5 MB.
+**Valid application** (expect 200, `"status": "created"`):
 
 ```sh
-BODY_FILE="$(mktemp)"
-python3 ops/build_ingest_example.py \
-  --case oversized \
-  --job-opening "$FAKE_JOB_OPENING" \
-  --output "$BODY_FILE"
-TIMESTAMP="$(date +%s)"
-SIGNATURE="$(python3 ops/sign_ingest_request.py "$TIMESTAMP" "$BODY_FILE")"
-curl --request POST "$INGEST_URL" \
-  --header "Content-Type: multipart/form-data; boundary=----RecruitmentDashboardBoundary7MA4YWxk" \
-  --header "X-Recruitment-Timestamp: $TIMESTAMP" \
-  --header "X-Recruitment-Signature: $SIGNATURE" \
-  --data-binary "@$BODY_FILE"
+curl -sS -X POST "$INGEST_URL" -H "$CT" -H "X-Recruitment-Timestamp: $TS" -H "X-Recruitment-Signature: $SIG" --data-binary "@$BODY_FILE"
 ```
 
-**Wrong MIME:** the builder labels fake HTML as PDF; the server must reject its
-detected MIME type.
+**Same request again** (expect 200, `"status": "duplicate"`, the same reference): run the same command again within five minutes.
+
+**Bad signature** (expect 401):
 
 ```sh
-BODY_FILE="$(mktemp)"
-python3 ops/build_ingest_example.py \
-  --case wrong-mime \
-  --job-opening "$FAKE_JOB_OPENING" \
-  --output "$BODY_FILE"
-TIMESTAMP="$(date +%s)"
-SIGNATURE="$(python3 ops/sign_ingest_request.py "$TIMESTAMP" "$BODY_FILE")"
-curl --request POST "$INGEST_URL" \
-  --header "Content-Type: multipart/form-data; boundary=----RecruitmentDashboardBoundary7MA4YWxk" \
-  --header "X-Recruitment-Timestamp: $TIMESTAMP" \
-  --header "X-Recruitment-Signature: $SIGNATURE" \
-  --data-binary "@$BODY_FILE"
+curl -sS -X POST "$INGEST_URL" -H "$CT" -H "X-Recruitment-Timestamp: $TS" -H "X-Recruitment-Signature: $(printf '0%.0s' $(seq 64))" --data-binary "@$BODY_FILE"
 ```
 
-Remove temporary body files after testing. All examples use synthetic data.
+**Oversized file** (expect 413) and **wrong file type** (expect 415): rebuild the
+body with `--case oversized` or `--case wrong-mime`, sign it again, and send it
+with the valid command.
+
+Delete the body files afterwards (`rm "$BODY_FILE"`).
