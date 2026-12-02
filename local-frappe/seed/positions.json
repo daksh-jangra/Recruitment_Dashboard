@@ -1,0 +1,386 @@
+[
+    {
+        "post_id": "pgt-physical-education",
+        "title": "PGT (Physical Education)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "pgt-political-science",
+        "title": "PGT (Political Science)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "pgt-history",
+        "title": "PGT (History)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "pgt-commerce",
+        "title": "PGT (Commerce / Business Studies / Accountancy)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "pgt-hindi",
+        "title": "PGT (Hindi)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "pgt-english",
+        "title": "PGT (English)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-drawing",
+        "title": "TGT (Drawing)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-social-studies",
+        "title": "TGT (Social Studies)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-math",
+        "title": "TGT (Math)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-science",
+        "title": "TGT (Science)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-computer-science",
+        "title": "TGT (Computer Science)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-hindi",
+        "title": "TGT (Hindi)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "tgt-english",
+        "title": "TGT (English)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "yoga-teacher",
+        "title": "Yoga Teacher",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "warden-female",
+        "title": "Warden (Female)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "warden-male",
+        "title": "Warden (Male)",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "lab-assistant",
+        "title": "Lab Assistant",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "project-lead",
+        "title": "Project Lead",
+        "category": "academic",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-archery",
+        "title": "Head Coach – Archery",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-archery",
+        "title": "Archery Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-archery",
+        "title": "Archery Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-athletics",
+        "title": "Head Coach – Athletics",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-athletics",
+        "title": "Athletics Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-athletics",
+        "title": "Athletics Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-badminton",
+        "title": "Head Coach – Badminton",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-badminton",
+        "title": "Badminton Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-badminton",
+        "title": "Badminton Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-boxing",
+        "title": "Head Coach – Boxing",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-boxing",
+        "title": "Boxing Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-boxing",
+        "title": "Boxing Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-lawn-tennis",
+        "title": "Head Coach – Lawn Tennis",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-lawn-tennis",
+        "title": "Lawn Tennis Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-lawn-tennis",
+        "title": "Lawn Tennis Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-shooting",
+        "title": "Head Coach – Shooting",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-shooting",
+        "title": "Shooting Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-shooting",
+        "title": "Shooting Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-swimming",
+        "title": "Head Coach – Swimming",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-swimming",
+        "title": "Swimming Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-swimming",
+        "title": "Swimming Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-table-tennis",
+        "title": "Head Coach – Table Tennis",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-table-tennis",
+        "title": "Table Tennis Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-table-tennis",
+        "title": "Table Tennis Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-weightlifting",
+        "title": "Head Coach – Weightlifting",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-weightlifting",
+        "title": "Weightlifting Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-weightlifting",
+        "title": "Weightlifting Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "head-coach-wrestling",
+        "title": "Head Coach – Wrestling",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "coach-wrestling",
+        "title": "Wrestling Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "assistant-coach-wrestling",
+        "title": "Wrestling Assistant Coach",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "gym-instructor",
+        "title": "Gym Instructor",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "swimming-lifeguard",
+        "title": "Swimming Lifeguard",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "strength-conditioning-trainer",
+        "title": "Strength & Conditioning Trainer",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "sports-nutritionist",
+        "title": "Sports Nutritionist",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "physiotherapist",
+        "title": "Physiotherapist",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "multi-tasking-staff",
+        "title": "Multi-Tasking Staff (Grounds Man / Support Staff)",
+        "category": "sports",
+        "open": true
+    },
+    {
+        "post_id": "sales-marketing",
+        "title": "Sales and Marketing",
+        "category": "operations",
+        "open": true
+    },
+    {
+        "post_id": "executive-assistant",
+        "title": "Executive Assistant",
+        "category": "operations",
+        "open": true
+    },
+    {
+        "post_id": "regional-manager",
+        "title": "Regional Manager",
+        "category": "operations",
+        "open": true
+    },
+    {
+        "post_id": "illustrator-curriculum",
+        "title": "Illustrator – Curriculum Development (Class 6–12)",
+        "category": "technology",
+        "open": true
+    },
+    {
+        "post_id": "java-developer",
+        "title": "Java Developer",
+        "category": "technology",
+        "open": true
+    },
+    {
+        "post_id": "dotnet-core-developer",
+        "title": "Dot Net Core Developer",
+        "category": "technology",
+        "open": true
+    },
+    {
+        "post_id": "angular-developer",
+        "title": "Angular Developer",
+        "category": "technology",
+        "open": true
+    },
+    {
+        "post_id": "android-developer",
+        "title": "Android Developer",
+        "category": "technology",
+        "open": true
+    },
+    {
+        "post_id": "react-native-developer",
+        "title": "React Native Developer",
+        "category": "technology",
+        "open": true
+    },
+    {
+        "post_id": "ios-developer",
+        "title": "iOS Developer",
+        "category": "technology",
+        "open": true
+    }
+]

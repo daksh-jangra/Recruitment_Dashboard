@@ -9,3 +9,7 @@ local-wp/themes/
 
 # Official frappe_docker build files fetched by local-frappe/build.sh.
 local-frappe/.build/
+
+# Python bytecode caches.
+__pycache__/
+*.pyc

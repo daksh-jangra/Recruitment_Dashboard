@@ -43,8 +43,37 @@ local-frappe/build.sh      # builds the images (15-30 minutes the first time)
 cd local-frappe && docker compose up -d --wait
 ```
 
-The dashboard answers on <http://127.0.0.1:8090>. Until the site is created
-(checkpoint 2) it shows a "site not found" page; that is expected.
+Then create and configure the HR site (several minutes the first time; safe
+to re-run):
+
+```sh
+local-frappe/setup-site.sh
+```
+
+It installs ERPNext, HRMS and recruitment_dashboard on `hr.localhost`, completes
+the setup wizard with a fake company, switches off HRMS's public
+`/job_application` form, creates the least-privilege ingest role and user, and
+creates one Job Opening per plugin post, named by post ID (from
+`seed/positions.json`). To refresh that list after the plugin's positions
+change (local WordPress must be running):
+
+```sh
+cd local-wp && docker compose exec -T wordpress php < ../local-frappe/seed/export_positions.php > ../local-frappe/seed/positions.json
+```
+
+Sign in at <http://127.0.0.1:8090> as `Administrator` with
+`FRAPPE_ADMIN_PASSWORD` from `local-frappe/.env`.
+
+## Ingest end-to-end and security tests
+
+```sh
+python3 local-frappe/tests/test_ingest_e2e.py
+```
+
+Sends real signed requests with fake data and checks the database, private
+files, permissions, logs and secrets. Each test states the required
+behaviour; a FAIL is a defect. Results and explanations:
+`docs/phase2_checkpoint2_report.md`.
 
 ## Security and version checks
 
@@ -83,6 +112,9 @@ python3 -m unittest discover -s dashboard-app/tests -v
 | `apps.json` | ERPNext and HRMS release tags for the official layered build |
 | `image/Dockerfile` | Adds `recruitment_dashboard` and libmagic on top of the layered image |
 | `build.sh` | Fetches the official build files (commit-checked) and builds both images |
+| `setup-site.sh` | Creates and configures the local HR site |
+| `seed/` | Site configuration script, positions export and `positions.json` |
+| `tests/test_ingest_e2e.py` | Ingest end-to-end and security tests |
 | `init-env.sh` | Creates `.env` from `.env.example` with random secrets |
 | `verify.sh` | Security and version checks |
 | `.build/` | Gitignored; the downloaded official frappe_docker files |

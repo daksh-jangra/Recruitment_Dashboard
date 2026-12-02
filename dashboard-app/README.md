@@ -6,23 +6,16 @@ Changing release branches requires rechecking compatibility before migration.
 
 ## Local Bench commands
 
-These commands are run inside the local Bench container. `<bench-service>` is a
-placeholder for the service name in the not-yet-created Compose file;
-`/workspace/dashboard-app` is the intended container mount point, not a
-developer-specific host path. Set `FRAPPE_SITE_NAME` from the local `.env`
-using the environment-loading method established with the Compose setup.
+The local stack, site creation and app installation are scripted in
+`local-frappe/` (see `local-frappe/README.md`). The app is baked into the
+`sqf-frappe-app` image; after changing app code, rebuild that layer and
+restart, then migrate:
 
 ```sh
-docker compose exec <bench-service> bench new-site "$FRAPPE_SITE_NAME"
-docker compose exec <bench-service> bench get-app --soft-link /workspace/dashboard-app
-docker compose exec <bench-service> bench --site "$FRAPPE_SITE_NAME" install-app recruitment_dashboard
-docker compose exec <bench-service> bench --site "$FRAPPE_SITE_NAME" migrate
+cd local-frappe
+docker compose --profile build build frappe-app && docker compose up -d --wait
+docker compose exec backend bench --site hr.localhost migrate
 ```
-
-`bench get-app` can link a local filesystem app into a Bench. `install-app`
-installs it on the selected site; `migrate` syncs DocType definitions and
-fixtures. The Compose service and environment wiring remain to be implemented
-and verified in the appropriate step.
 
 Frappe's documented scaffold command, if creating a new app rather than using
 this checked-in app source, is:

@@ -35,6 +35,18 @@ class ApplicantDataModelTests(unittest.TestCase):
             ),
         }
 
+    def test_every_app_doctype_has_a_controller_module(self):
+        # Frappe imports <doctype>/<doctype>.py when installing a non-custom
+        # DocType; without it "bench install-app" fails with ImportError.
+        doctype_root = PACKAGE_ROOT / "recruitment_dashboard" / "doctype"
+        for json_path in doctype_root.glob("*/*.json"):
+            folder = json_path.parent
+            self.assertEqual(json_path.stem, folder.name)
+            controller = folder / (folder.name + ".py")
+            self.assertTrue(controller.is_file(), f"missing {controller.name}")
+            class_name = load_json(json_path)["name"].replace(" ", "")
+            self.assertIn(f"class {class_name}(Document):", controller.read_text())
+
     def test_aadhaar_is_not_in_the_model(self):
         fieldnames = {field["fieldname"] for field in self.custom_fields}
         for doctype in self.doctypes.values():

@@ -32,8 +32,15 @@ x-after-configurator: &after_configurator
     configurator:
       condition: service_completed_successfully
 
+# The ingest service-user name is read by the app's File permission hook in
+# every process; the HMAC secret only by the app server (backend).
+x-ingest-user: &ingest_user
+  RECRUITMENT_INGEST_USER: ${RECRUITMENT_INGEST_USER:?set in .env}
+
 x-backend-defaults: &backend_defaults
   <<: [*app_image, *after_configurator]
+  environment:
+    <<: *ingest_user
   networks: [internal]
   volumes:
     - sites:/home/frappe/frappe-bench/sites
@@ -110,6 +117,8 @@ services:
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
       FORWARDED_ALLOW_IPS: 127.0.0.1,::1
+      <<: *ingest_user
+      RECRUITMENT_INGEST_HMAC_SECRET: ${RECRUITMENT_INGEST_HMAC_SECRET:?set in .env}
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
       interval: 5s
