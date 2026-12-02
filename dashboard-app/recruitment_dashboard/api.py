@@ -56,7 +56,9 @@ def _authenticate_request(request, raw_body):
     if (
         not user_doc.enabled
         or user_doc.user_type != "Website User"
-        or user_doc.api_access
+        # Frappe v15 has no "api_access" setting (it is a section heading);
+        # an API key is what would give the account API access.
+        or user_doc.api_key
         or assigned_roles != {"Recruitment Ingest"}
     ):
         raise IngestConfigurationError("The configured ingest user is not least-privileged.")
