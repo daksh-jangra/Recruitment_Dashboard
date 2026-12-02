@@ -12,3 +12,20 @@ has_permission = {
 permission_query_conditions = {
     "File": "recruitment_dashboard.permissions.ingest_file_query_conditions",
 }
+
+# --- HR screen (/hiring) ---------------------------------------------------
+
+# HR roles: no Desk access, home page /hiring, no document permissions.
+after_install = "recruitment_dashboard.hiring.setup.ensure_roles"
+after_migrate = ["recruitment_dashboard.hiring.setup.ensure_roles"]
+
+# HR accounts may only reach the HR screen and the sign-in pages.
+before_request = ["recruitment_dashboard.hiring.guard.before_request"]
+
+# /hiring/<screen> is served by www/hiring.py. ("/hr" is HRMS's roster page.)
+website_route_rules = [
+    {"from_route": "/hiring/<path:app_path>", "to_route": "hiring"},
+]
+
+# Restyle Frappe's sign-in page; every rule is limited to body[data-path="login"].
+web_include_css = ["/assets/recruitment_dashboard/hiring/login.css"]

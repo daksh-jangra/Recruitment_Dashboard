@@ -1,0 +1,88 @@
+{#- Home screen, from design/mockups/home.html. Numbers are filled in by
+    hiring.js from recruitment_dashboard.hiring.api.get_home. -#}
+    <div class="page-head">
+      <div>
+        <h1 data-field="greeting">Welcome</h1>
+        <p><span data-field="today_text"></span> · this week is <span data-field="week_text">-</span></p>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="/hiring/applications">Review new applications</a>
+      </div>
+    </div>
+
+    <div class="notice danger" id="load-error" role="alert" hidden style="margin-bottom:16px">
+      <span>The numbers could not be loaded. Reload the page to try again.</span>
+    </div>
+
+    <!-- Counts by stage. Each card opens the Applications list for that stage. -->
+    <section aria-label="Applications by stage" class="stats" aria-busy="true" id="stage-cards">
+      <a class="stat" href="/hiring/applications?stage=new"><span class="lbl"><span class="dot" style="background:var(--st-new)"></span>New</span><span class="num" data-field="stages.New">-</span><span class="sub"><span data-field="details.new_this_week">-</span> this week</span></a>
+      <a class="stat" href="/hiring/applications?stage=under-review"><span class="lbl"><span class="dot" style="background:var(--st-review)"></span>Under review</span><span class="num" data-field="stages.Under review">-</span><span class="sub"><span data-field="details.under_review_over_3_days">-</span> waiting over 3 days</span></a>
+      <a class="stat" href="/hiring/applications?stage=shortlisted"><span class="lbl"><span class="dot" style="background:var(--st-short)"></span>Shortlisted</span><span class="num" data-field="stages.Shortlisted">-</span><span class="sub"><span data-field="details.shortlisted_without_interview">-</span> not yet scheduled</span></a>
+      <a class="stat" href="/hiring/interviews"><span class="lbl"><span class="dot" style="background:var(--st-interview)"></span>Interviews this week</span><span class="num" data-field="details.interviews_this_week">-</span><span class="sub"><span data-field="details.interviews_today">-</span> today</span></a>
+      <a class="stat" href="/hiring/applications?stage=selected"><span class="lbl"><span class="dot" style="background:var(--st-selected)"></span>Selected</span><span class="num" data-field="stages.Selected">-</span><span class="sub">offer not sent yet</span></a>
+      <a class="stat" href="/hiring/applications?stage=offer-sent"><span class="lbl"><span class="dot" style="background:var(--st-offer)"></span>Offer sent</span><span class="num" data-field="stages.Offer sent">-</span><span class="sub">awaiting reply</span></a>
+      <a class="stat" href="/hiring/applications?stage=joined"><span class="lbl"><span class="dot" style="background:var(--st-joined-bg)"></span>Joined</span><span class="num" data-field="stages.Joined">-</span><span class="sub"><span data-field="details.joined_this_month">-</span> this month</span></a>
+      <a class="stat" href="/hiring/applications?stage=rejected"><span class="lbl"><span class="dot" style="background:var(--st-rejected)"></span>Rejected</span><span class="num" data-field="stages.Rejected">-</span><span class="sub"><span data-field="details.rejected_this_week">-</span> this week</span></a>
+      <a class="stat" href="/hiring/applications?stage=on-hold"><span class="lbl"><span class="dot" style="background:var(--st-hold)"></span>On hold</span><span class="num" data-field="stages.On hold">-</span><span class="sub">&nbsp;</span></a>
+    </section>
+
+    <div class="grid-3">
+      <section class="card" aria-labelledby="attn-title">
+        <div class="card-head"><h2 id="attn-title">Needs attention</h2></div>
+        <ul class="list" id="attention-list">
+          <li data-attention="under_review_over_3_days" hidden><span class="dot" style="background:var(--st-review)"></span><span class="grow"><span class="n"></span> under review for more than 3 days</span><a class="btn btn-sm" href="/hiring/applications?stage=under-review">Open</a></li>
+          <li data-attention="feedback_waiting" hidden><span class="dot" style="background:var(--st-interview)"></span><span class="grow"><span class="n"></span> waiting for feedback</span><a class="btn btn-sm" href="/hiring/interviews">Open</a></li>
+          <li data-attention="shortlisted_without_interview" hidden><span class="dot" style="background:var(--st-short)"></span><span class="grow"><span class="n"></span> shortlisted without an interview</span><a class="btn btn-sm" href="/hiring/applications?stage=shortlisted">Open</a></li>
+          <li id="attention-none" class="muted" hidden>Nothing needs attention right now.</li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="today-title">
+        <div class="card-head"><h2 id="today-title">Today's interviews</h2><a href="/hiring/interviews">All interviews</a></div>
+        <ul class="list" id="today-list">
+          <li id="today-none" class="muted" hidden>No interviews today.</li>
+        </ul>
+        <template id="today-row">
+          <li><span class="nowrap"><strong data-slot="time"></strong></span><span class="grow"><span data-slot="name"></span><br><span class="small muted" data-slot="meta"></span></span></li>
+        </template>
+      </section>
+
+      <section class="card" aria-labelledby="quick-title">
+        <div class="card-head"><h2 id="quick-title">Quick links</h2></div>
+        <ul class="list">
+          <li><span class="grow"><a href="/hiring/applications">All applications</a></span></li>
+          <li><span class="grow muted small">Saved filters will appear here (checkpoint 6).</span></li>
+        </ul>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="roles-title">
+      <div class="card-head">
+        <h2 id="roles-title">Applicants by job role</h2>
+        <a href="/hiring/applications">Show all <span data-field="total_posts">-</span> posts</a>
+      </div>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead>
+            <tr>
+              <th scope="col">Job role</th>
+              <th scope="col" class="num">New</th>
+              <th scope="col" class="num">Under review</th>
+              <th scope="col" class="num">Shortlisted</th>
+              <th scope="col" class="num">Interview</th>
+              <th scope="col" class="num">Selected</th>
+              <th scope="col" class="num">Offer sent</th>
+              <th scope="col" class="num">Joined</th>
+              <th scope="col" class="num">Rejected</th>
+              <th scope="col" class="num">On hold</th>
+              <th scope="col" class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody id="roles-body"></tbody>
+          <tfoot id="roles-foot"></tfoot>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:8px" id="roles-none" hidden>No applications yet.</p>
+      <p class="small muted" style="margin-top:8px">Only roles with applicants are shown.</p>
+    </section>

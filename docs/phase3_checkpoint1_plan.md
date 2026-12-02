@@ -275,6 +275,39 @@ Rules:
 11. **Screen address `/hiring`**, because `/hr` is taken by HRMS. Any other
     preference (for example `/recruit`)?
 
+## 7. Decisions (2026-12-02, after checkpoint 1 was approved)
+
+The project owner answered "all as suggested" to section 6:
+
+| # | Decision |
+|---|---|
+| 1 | Keep **Settings** (HR Admin only). |
+| 2 | **4 roles:** HR Admin, HR Manager, Interviewer, Auditor. HR Reviewer is dropped for now and can be added later. |
+| 3 | **Auditor:** read-only records, history and audit log; no documents, no salary. |
+| 4 | **Interviewers:** own candidates only; no Class X row; no email, salary, photo or notes. |
+| 5 | **Reveal** is required for HR Admin and HR Manager to see personal details; each reveal is recorded. |
+| 6 | **New → Under review happens automatically** when an HR person first opens the application (recorded in the history). This replaces the button proposed in section 3. |
+| 7 | Rejection reasons as in the mockup. |
+| 8 | "Send the standard email" is **ticked by default** on Shortlist and Reject. |
+| 9 | Closing a post in Settings vs the website form's list: **still open**, decided later. |
+| 10 | The applicant's **email stays** in the dashboard. |
+| 11 | The screen address is **`/hiring`**. |
+
+**Role names (found in checkpoint 2).** The local site already has
+Frappe/ERPNext/HRMS roles called "HR Manager", "HR User", "Interviewer" and
+"Auditor". All of them have Desk access and many back-office permissions. Our
+roles therefore use their own internal names. The screen still shows the
+short labels:
+
+| Shown on screen | Internal role | Desk access |
+|---|---|---|
+| HR Admin | Hiring Admin | No |
+| HR Manager | Hiring Manager | No |
+| Interviewer | Hiring Interviewer | No |
+| Auditor | Hiring Auditor | No |
+
+HR users must never be given the built-in roles above.
+
 ## Files in this checkpoint
 
 | File | Purpose |

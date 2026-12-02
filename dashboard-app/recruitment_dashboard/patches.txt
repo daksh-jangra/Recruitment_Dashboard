@@ -2,3 +2,4 @@
 
 [post_model_sync]
 recruitment_dashboard.patches.v0_2.remove_combined_address_field
+recruitment_dashboard.patches.v0_3.set_initial_stage

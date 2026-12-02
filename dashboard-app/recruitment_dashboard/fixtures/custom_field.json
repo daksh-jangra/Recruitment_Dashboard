@@ -501,5 +501,43 @@
   "insert_after": "received_at",
   "module": "Recruitment Dashboard",
   "idx": 43
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Job Applicant",
+  "module": "Recruitment Dashboard",
+  "name": "Job Applicant-hiring_section",
+  "fieldname": "hiring_section",
+  "fieldtype": "Section Break",
+  "label": "Hiring",
+  "insert_after": "submitted_ip",
+  "idx": 44
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Job Applicant",
+  "module": "Recruitment Dashboard",
+  "name": "Job Applicant-hr_stage",
+  "fieldname": "hr_stage",
+  "fieldtype": "Select",
+  "label": "Stage",
+  "options": "New\nUnder review\nShortlisted\nInterview\nSelected\nOffer sent\nJoined\nRejected\nOn hold",
+  "default": "New",
+  "read_only": 1,
+  "in_list_view": 0,
+  "insert_after": "hiring_section",
+  "idx": 45
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Job Applicant",
+  "module": "Recruitment Dashboard",
+  "name": "Job Applicant-hr_stage_since",
+  "fieldname": "hr_stage_since",
+  "fieldtype": "Datetime",
+  "label": "Stage Since",
+  "read_only": 1,
+  "insert_after": "hr_stage",
+  "idx": 46
  }
 ]

@@ -1,0 +1,35 @@
+{
+  "doctype": "DocType",
+  "name": "Hiring Note",
+  "module": "Recruitment Dashboard",
+  "description": "HR note on an application (HR screen). Written only by recruitment_dashboard.hiring.api; no role has direct permissions.",
+  "autoname": "hash",
+  "track_changes": 0,
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "field_order": [
+    "applicant",
+    "note"
+  ],
+  "fields": [
+    {
+      "fieldname": "applicant",
+      "fieldtype": "Link",
+      "label": "Applicant",
+      "options": "Job Applicant",
+      "reqd": 1,
+      "search_index": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "note",
+      "fieldtype": "Small Text",
+      "label": "Note",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "actions": [],
+  "links": [],
+  "states": []
+}
