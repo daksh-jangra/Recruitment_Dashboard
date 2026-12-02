@@ -1,0 +1,83 @@
+"""The HR screen at /hiring and /hiring/<screen>.
+
+Routing: www/hiring.html is served at /hiring; hooks.website_route_rules
+sends /hiring/<path> here too. The template is a complete HTML document
+(it contains </body>), so Frappe does not wrap it in its website layout.
+
+Signed-out visitors are sent to Frappe's sign-in page. Users without an HR
+role get Frappe's "Not permitted" page. Each screen checks its own roles
+(hiring/rules.py). Screen data is loaded by hiring.js from hiring/api.py.
+"""
+
+from urllib.parse import urlencode
+
+import frappe
+
+from recruitment_dashboard import __version__
+from recruitment_dashboard.hiring.rules import (
+    SCREENS,
+    can_open,
+    hiring_roles,
+    landing_screen,
+    menu_for,
+    role_label,
+    screen_for_path,
+)
+
+no_cache = 1
+
+PLACEHOLDER_NOTES = {
+    "applications": "The application list arrives in checkpoint 3.",
+    "interviews": "Interview scheduling arrives in checkpoint 5.",
+    "settings": "Settings (job posts and the HR team) arrive in a later checkpoint.",
+    "audit": "The audit log arrives in checkpoint 7.",
+}
+
+
+def _redirect(location):
+    frappe.local.flags.redirect_location = location
+    raise frappe.Redirect(302)
+
+
+def get_context(context):
+    path = frappe.local.request.path
+
+    if frappe.session.user == "Guest":
+        _redirect("/login?" + urlencode({"redirect-to": path if path.startswith("/hiring") else "/hiring"}))
+
+    roles = frappe.get_roles()
+    if not hiring_roles(roles):
+        raise frappe.PermissionError("Not permitted.")
+
+    screen = screen_for_path(path)
+    if screen is None:
+        raise frappe.PageDoesNotExistError
+
+    # Interviewers have no Home: send them to their interviews.
+    if screen == "home" and not can_open("home", roles):
+        _redirect(SCREENS[landing_screen(roles)][0])
+
+    if not can_open(screen, roles):
+        raise frappe.PermissionError("Not permitted.")
+
+    full_name = frappe.db.get_value("User", frappe.session.user, "full_name") or frappe.session.user
+    menu = menu_for(roles)
+    label = dict((key, item_label) for key, _path, item_label in menu).get(screen, SCREENS[screen][1])
+
+    # Frappe creates a session's CSRF token only on demand, and skips the CSRF
+    # check while none exists (frappe/auth.py validate_csrf_token). Create it
+    # now so the "<!-- csrf_token -->" slot gets a real value and every later
+    # POST from this session must carry it.
+    frappe.sessions.get_csrf_token()
+
+    context.no_cache = 1
+    context.screen = screen
+    context.screen_label = label
+    context.menu = menu
+    context.full_name = full_name
+    context.first_name = full_name.split(" ")[0]
+    context.role_label = role_label(roles)
+    context.placeholder_note = PLACEHOLDER_NOTES.get(screen, "")
+    context.asset_version = __version__
+    context.title = f"{label} - Sequoia HR"
+    return context

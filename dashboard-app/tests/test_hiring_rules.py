@@ -1,0 +1,176 @@
+"""Unit tests for the HR screen's access rules (no Frappe site needed).
+
+The same rules are enforced on the live site by hiring/guard.py, hiring/api.py
+and www/hiring.py; local-frappe/tests/test_hiring_access.py proves that over
+HTTP for each role.
+"""
+
+import ast
+import json
+import sys
+import unittest
+from pathlib import Path
+
+APP_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = APP_ROOT / "recruitment_dashboard"
+PROJECT_ROOT = APP_ROOT.parent
+sys.path.insert(0, str(APP_ROOT))
+
+from recruitment_dashboard.hiring import rules  # noqa: E402
+
+ADMIN, MANAGER, INTERVIEWER, AUDITOR = (
+    "Hiring Admin", "Hiring Manager", "Hiring Interviewer", "Hiring Auditor",
+)
+
+
+class RoleTests(unittest.TestCase):
+    def test_role_names_do_not_reuse_built_in_desk_roles(self):
+        # These exist in Frappe/ERPNext/HRMS with Desk access.
+        for built_in in ("HR Manager", "HR User", "Interviewer", "Auditor", "System Manager"):
+            self.assertNotIn(built_in, rules.HIRING_ROLES)
+
+    def test_labels_shown_on_screen(self):
+        self.assertEqual(
+            rules.ROLE_LABELS,
+            {ADMIN: "HR Admin", MANAGER: "HR Manager", INTERVIEWER: "Interviewer", AUDITOR: "Auditor"},
+        )
+
+    def test_menus_match_the_approved_plan(self):
+        def keys(roles):
+            return [key for key, _path, _label in rules.menu_for(roles)]
+
+        self.assertEqual(keys([ADMIN]), ["home", "applications", "interviews", "settings"])
+        self.assertEqual(keys([MANAGER]), ["home", "applications", "interviews"])
+        self.assertEqual(keys([INTERVIEWER]), ["interviews"])
+        self.assertEqual(keys([AUDITOR]), ["home", "applications", "audit"])
+        self.assertEqual(keys(["System Manager", "Guest"]), [])
+        self.assertEqual(rules.menu_for([INTERVIEWER])[0][2], "My interviews")
+        self.assertEqual(rules.menu_for([ADMIN])[2][2], "Interviews")
+
+    def test_every_menu_item_can_be_opened_by_that_role(self):
+        for role, keys in rules.MENUS.items():
+            for key in keys:
+                with self.subTest(role=role, screen=key):
+                    self.assertTrue(rules.can_open(key, [role]))
+
+    def test_screen_access(self):
+        self.assertTrue(rules.can_open("settings", [ADMIN]))
+        for role in (MANAGER, INTERVIEWER, AUDITOR):
+            self.assertFalse(rules.can_open("settings", [role]))
+        self.assertFalse(rules.can_open("home", [INTERVIEWER]))
+        self.assertFalse(rules.can_open("applications", [INTERVIEWER]))
+        self.assertFalse(rules.can_open("interviews", [AUDITOR]))
+        self.assertFalse(rules.can_open("home", ["System Manager", "All"]))
+        self.assertFalse(rules.can_open("unknown", [ADMIN]))
+
+    def test_landing_screen(self):
+        self.assertEqual(rules.landing_screen([MANAGER]), "home")
+        self.assertEqual(rules.landing_screen([INTERVIEWER]), "interviews")
+
+    def test_screen_for_path(self):
+        self.assertEqual(rules.screen_for_path("/hiring"), "home")
+        self.assertEqual(rules.screen_for_path("/hiring/"), "home")
+        self.assertEqual(rules.screen_for_path("/"), "home")
+        self.assertEqual(rules.screen_for_path("/hiring/applications"), "applications")
+        self.assertIsNone(rules.screen_for_path("/hiring/nope"))
+        self.assertIsNone(rules.screen_for_path("/hiring/applications/x"))
+
+
+class GuardRuleTests(unittest.TestCase):
+    ALLOWED = (
+        "/", "/login", "/hiring", "/hiring/", "/hiring/applications", "/assets/recruitment_dashboard/hiring/hr.css",
+        "/api/method/login", "/api/method/logout", "/api/method/web_logout",
+        "/api/method/recruitment_dashboard.hiring.api.get_home",
+        "/api/method/frappe.core.doctype.user.user.update_password",
+        "/update-password",
+    )
+    BLOCKED = (
+        "/app", "/app/job-applicant", "/desk", "/me", "/printview", "/list/job-applicant",
+        "/contact", "/about", "/jobs", "/hr/roster", "/backups/x.sql.gz",
+        "/private/files/cv.pdf", "/files/x.pdf",
+        "/api/resource/Job Applicant", "/api/resource/User",
+        "/api/v2/document/Job Applicant/SQF-1", "/api/v1/method/recruitment_dashboard.hiring.api.get_home",
+        "/api/v2/method/login",
+        "/api/method/frappe.client.get_list", "/api/method/frappe.client.get_value",
+        "/api/method/frappe.desk.reportview.get", "/api/method/frappe.desk.form.load.getdoc",
+        "/api/method/frappe.desk.search.search_link", "/api/method/run_doc_method",
+        "/api/method/upload_file", "/api/method/frappe.auth.get_logged_user",
+        "/api/method/recruitment_dashboard.api.ingest",
+        "/api/method/recruitment_dashboard.hiring.api.get_home/../x",
+        "/api/method/Recruitment_Dashboard.hiring.api.get_home",
+        "/hiring/../app", "/hiring//x", "/assets/../app", "relative", "",
+    )
+
+    def test_allowed_addresses(self):
+        for path in self.ALLOWED:
+            with self.subTest(path=path):
+                self.assertTrue(rules.is_allowed_request(path))
+
+    def test_blocked_addresses(self):
+        for path in self.BLOCKED:
+            with self.subTest(path=path):
+                self.assertFalse(rules.is_allowed_request(path))
+
+    def test_cmd_calls_are_checked_on_every_address(self):
+        # Frappe runs form_dict["cmd"] on any address (frappe/app.py).
+        for path in ("/", "/hiring", "/login", "/assets/x.css"):
+            with self.subTest(path=path):
+                self.assertFalse(rules.is_allowed_request(path, cmd="frappe.client.get_list"))
+                self.assertFalse(rules.is_allowed_request(path, cmd="run_doc_method"))
+                self.assertTrue(rules.is_allowed_request(path, cmd="logout"))
+        self.assertTrue(rules.is_allowed_request("/hiring", cmd=""))
+        self.assertTrue(rules.is_allowed_request("/hiring", cmd=None))
+
+
+class HooksAndFilesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tree = ast.parse((PACKAGE_ROOT / "hooks.py").read_text(encoding="utf-8"))
+        cls.hooks = {
+            node.targets[0].id: ast.literal_eval(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+        }
+
+    def test_guard_and_role_setup_are_hooked(self):
+        self.assertIn("recruitment_dashboard.hiring.guard.before_request", self.hooks["before_request"])
+        self.assertIn("recruitment_dashboard.hiring.setup.ensure_roles", self.hooks["after_migrate"])
+        self.assertEqual(self.hooks["after_install"], "recruitment_dashboard.hiring.setup.ensure_roles")
+
+    def test_screen_lives_at_hiring_not_hr(self):
+        # HRMS already routes /hr/<path> to its roster page (hrms/hooks.py).
+        for rule in self.hooks["website_route_rules"]:
+            self.assertTrue(rule["from_route"].startswith("/hiring/"), rule)
+            self.assertFalse(rule["from_route"].startswith("/hr/"), rule)
+        self.assertTrue((PACKAGE_ROOT / "www" / "hiring.html").is_file())
+        self.assertTrue((PACKAGE_ROOT / "www" / "hiring.py").is_file())
+
+    def test_screen_stylesheet_matches_the_approved_mockups(self):
+        # Design edits are made in design/mockups/hr.css and copied here.
+        mockup = (PROJECT_ROOT / "design" / "mockups" / "hr.css").read_bytes()
+        screen = (PACKAGE_ROOT / "public" / "hiring" / "hr.css").read_bytes()
+        self.assertEqual(screen, mockup, "copy design/mockups/hr.css to public/hiring/hr.css")
+
+    def test_page_is_a_full_document_with_csrf_slot(self):
+        html = (PACKAGE_ROOT / "www" / "hiring.html").read_text(encoding="utf-8")
+        self.assertIn("</body>", html)  # so Frappe does not wrap it in its website layout
+        self.assertIn("<!-- csrf_token -->", html)
+        self.assertLess(html.index("window.frappe = window.frappe || {}"), html.index("<!-- csrf_token -->"))
+
+    def test_script_never_writes_html(self):
+        js = (PACKAGE_ROOT / "public" / "hiring" / "hiring.js").read_text(encoding="utf-8")
+        for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            self.assertNotIn(unsafe, js)
+
+    def test_stage_field_is_last_in_the_chain_with_default_new(self):
+        fields = json.loads((PACKAGE_ROOT / "fixtures" / "custom_field.json").read_text(encoding="utf-8"))
+        by_name = {field["fieldname"]: field for field in fields}
+        stage = by_name["hr_stage"]
+        self.assertEqual(stage["default"], "New")
+        self.assertEqual(stage["read_only"], 1)
+        self.assertEqual(stage["options"].split("\n"), list(rules.STAGES))
+        self.assertEqual(stage["fieldtype"], "Select")
+
+
+if __name__ == "__main__":
+    unittest.main()

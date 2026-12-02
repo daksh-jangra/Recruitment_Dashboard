@@ -113,7 +113,9 @@ set -- $versions
 check "Frappe version" "${1:-}" "15.128.0"
 check "ERPNext version" "${2:-}" "15.127.0"
 check "HRMS version" "${3:-}" "15.64.10"
-check "recruitment_dashboard version" "${4:-}" "0.1.0"
+# The image must run the app version in this checkout (dashboard-app).
+app_version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' ../dashboard-app/recruitment_dashboard/__init__.py)"
+check "recruitment_dashboard version matches dashboard-app" "${4:-}" "$app_version"
 check "apps registered in sites/apps.txt" \
   "$(in_backend sh -c 'sort sites/apps.txt | tr "\n" " "')" \
   "erpnext frappe hrms recruitment_dashboard "

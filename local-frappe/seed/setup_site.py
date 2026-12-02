@@ -15,6 +15,10 @@ Steps:
      password, no API keys, no welcome email.
   5. Create departments, designations and one Job Opening per plugin post,
      named by the plugin's post ID (Document.insert(set_name=...)).
+  6. HR screen (phase 3): create the four HR roles (no Desk access), name the
+     site "Sequoia HR" on the sign-in page, switch off self sign-up, and
+     create fake test users: one per HR role plus one with no role. Their
+     shared password is HIRING_TEST_PASSWORD from the gitignored .env.
 """
 
 import json
@@ -25,6 +29,7 @@ import frappe
 
 SITE = os.environ["FRAPPE_SITE_NAME"]
 INGEST_USER = os.environ["RECRUITMENT_INGEST_USER"]
+HIRING_TEST_PASSWORD = os.environ.get("HIRING_TEST_PASSWORD", "")
 POSITIONS = json.loads(os.environ["SQF_POSITIONS_JSON"])
 
 COMPANY = "Sequoia Fitness (LOCAL)"
@@ -213,6 +218,54 @@ def ensure_job_openings():
         raise SystemExit("some Job Openings are missing")
 
 
+# Fake HR test accounts: (email, first name, last name, role or None).
+HR_TEST_USERS = (
+    ("hr.admin@example.test", "Anil", "Gupta (fake)", "Hiring Admin"),
+    ("hr.manager@example.test", "Priya", "Sharma (fake)", "Hiring Manager"),
+    ("hr.interviewer@example.test", "Rahul", "Bose (fake)", "Hiring Interviewer"),
+    ("hr.auditor@example.test", "Kavita", "Rao (fake)", "Hiring Auditor"),
+    ("no.role@example.test", "Website", "User (fake)", None),
+)
+
+
+def ensure_hiring_screen():
+    from recruitment_dashboard.hiring.setup import ensure_roles
+
+    ensure_roles()
+    say("HR roles: Hiring Admin, Hiring Manager, Hiring Interviewer, Hiring Auditor (no Desk access)")
+
+    settings = frappe.get_doc("Website Settings")
+    settings.app_name = "Sequoia HR"
+    settings.disable_signup = 1
+    settings.save()
+    say("sign-in page: named Sequoia HR, self sign-up off")
+
+
+def ensure_hr_test_users():
+    if len(HIRING_TEST_PASSWORD) < 16:
+        raise SystemExit("HIRING_TEST_PASSWORD missing or too short in .env (run init-env.sh)")
+    from frappe.utils.password import update_password
+
+    for email, first, last, role in HR_TEST_USERS:
+        if frappe.db.exists("User", email):
+            user = frappe.get_doc("User", email)
+        else:
+            user = frappe.new_doc("User")
+            user.email = email
+            user.send_welcome_email = 0
+        user.first_name = first
+        user.last_name = last
+        user.enabled = 1
+        user.set("roles", [{"role": role}] if role else [])
+        user.flags.no_welcome_mail = True
+        user.save() if not user.is_new() else user.insert()
+        update_password(email, HIRING_TEST_PASSWORD, logout_all_sessions=False)
+        user.reload()
+        if user.user_type != "Website User":
+            raise SystemExit(f"{email} is not a Website User after setup")
+    say(f"HR test users: {len(HR_TEST_USERS)} fake accounts (Website Users), password from .env")
+
+
 def main():
     os.chdir("/home/frappe/frappe-bench/sites")
     frappe.init(site=SITE, sites_path=".")
@@ -223,6 +276,8 @@ def main():
         ensure_role()
         ensure_ingest_user()
         ensure_job_openings()
+        ensure_hiring_screen()
+        ensure_hr_test_users()
         frappe.db.commit()
     except BaseException:
         frappe.db.rollback()

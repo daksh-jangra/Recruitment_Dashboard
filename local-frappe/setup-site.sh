@@ -2,7 +2,8 @@
 # Creates and configures the local HR site (fake data only). Safe to re-run.
 #   1. creates the site with ERPNext, HRMS and recruitment_dashboard;
 #   2. runs seed/setup_site.py: fake company, public job form off, ingest
-#      role and user, and one Job Opening per plugin post (seed/positions.json).
+#      role and user, one Job Opening per plugin post (seed/positions.json),
+#      the HR screen roles and fake HR test users (phase 3).
 # Requires the stack to be running: docker compose up -d --wait
 # Usage: local-frappe/setup-site.sh
 set -eu
@@ -37,7 +38,7 @@ fi
 echo "Configuring the site..."
 SQF_POSITIONS_JSON="$(cat seed/positions.json)"
 export SQF_POSITIONS_JSON
-dc exec -T -e FRAPPE_SITE_NAME -e RECRUITMENT_INGEST_USER -e SQF_POSITIONS_JSON backend \
+dc exec -T -e FRAPPE_SITE_NAME -e RECRUITMENT_INGEST_USER -e SQF_POSITIONS_JSON -e HIRING_TEST_PASSWORD backend \
   env/bin/python - < seed/setup_site.py
 
 # New sites start with background jobs paused; queued work (for example
