@@ -273,7 +273,7 @@ PHP; the form must detect that (empty POST with a request body larger than
 | D-ERR-FIELD | Missing field in a filled row | Enter the {field} for {row}. |
 | D-ERR-YEAR | Year outside range | Enter a passing year between 1950 and {max}. |
 | D-ERR-YEAR-ORDER | Years out of order | The passing year for {row} cannot be earlier than {previous row}. |
-| D-ERR-GRADE | Invalid percentage/grade | Enter a percentage (0–100), a CGPA such as 8.2/10, or a grade. |
+| D-ERR-GRADE | Invalid percentage/grade | Enter a percentage (0-100), a CGPA such as 8.2/10, or a grade. |
 | D-ERR-TOO-MANY | More than 5 additional rows | You can add up to 5 additional qualifications. |
 | E-ERR-NONE | Not fresher and no rows | Add your work experience, or tick "I am a fresher". |
 | E-ERR-FRESHER | Fresher ticked and rows filled | Untick "I am a fresher" or remove your work experience. |
@@ -389,8 +389,12 @@ applicant sees the original confirmation.
 ### 13.3 Accessibility (target: WCAG 2.2 level AA)
 
 - Every input has a visible `<label>`; placeholders are never used as labels.
-  Required fields say "(required)" in text, not by colour or `*` alone. Row
-  groups use `fieldset`/`legend`. Hint text (formats, limits) sits under the
+  Required fields carry a red `*` (explained at the top: "Fields marked * are
+  required"), plus hidden text "required" for screen readers and the HTML
+  `required` attribute, so the meaning never rests on colour or the symbol
+  alone. Optional fields have no mark. Conditionally required fields add a
+  short note (for example "* for PGT/TGT posts") until the chosen post settles
+  it. Row groups use `fieldset`/`legend`. Hint text (formats, limits) sits under the
   label and is linked with `aria-describedby`.
 - Fully keyboard operable in a logical order; visible focus outline on every
   control (not removed by theme CSS); no keyboard traps, including in the

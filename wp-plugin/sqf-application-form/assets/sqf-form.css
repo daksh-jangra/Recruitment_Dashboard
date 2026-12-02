@@ -87,6 +87,8 @@
 .sqf-apply .sqf-field { margin: 0 0 16px; }
 .sqf-apply label { display: block; font-weight: 600; margin: 0 0 4px; }
 .sqf-apply .sqf-req { font-weight: 400; color: var(--sqf-muted); }
+.sqf-apply .sqf-star { color: var(--sqf-error); font-weight: 700; }
+.sqf-apply .sqf-req-note { font-size: 0.875em; }
 .sqf-apply .sqf-hint { color: var(--sqf-muted); font-size: .95em; margin: 0 0 6px; }
 .sqf-apply .sqf-teaching-note { font-weight: 400; font-size: .9em; color: var(--sqf-muted); }
 .sqf-js .sqf-apply .sqf-teaching-note { display: none; }

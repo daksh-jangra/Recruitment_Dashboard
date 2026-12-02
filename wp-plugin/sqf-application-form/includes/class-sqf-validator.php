@@ -291,7 +291,7 @@ final class SQF_Validator {
 		if ( '' === $grade ) {
 			$this->error( $id . '-grade', "Enter the percentage or grade for {$label}." );
 		} elseif ( ! self::valid_grade( $grade ) ) {
-			$this->error( $id . '-grade', 'Enter a percentage (0–100), a CGPA such as 8.2/10, or a grade.' );
+			$this->error( $id . '-grade', 'Enter a percentage (0-100), a CGPA such as 8.2/10, or a grade.' );
 		} else {
 			$row['percentage_grade'] = $grade;
 		}

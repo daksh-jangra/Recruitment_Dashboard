@@ -171,6 +171,7 @@ def ensure_job_openings():
         departments[key] = name
 
     created = 0
+    retitled = 0
     for post in POSITIONS:
         title = post["title"]
         if not frappe.db.exists("Designation", title):
@@ -178,6 +179,13 @@ def ensure_job_openings():
                 {"doctype": "Designation", "designation_name": title}
             ).insert()
         if frappe.db.exists("Job Opening", post["post_id"]):
+            # Keep the title in step with the plugin's list when it changes.
+            opening = frappe.get_doc("Job Opening", post["post_id"])
+            if opening.job_title != title or opening.designation != title:
+                opening.job_title = title
+                opening.designation = title
+                opening.save()
+                retitled += 1
             continue
         frappe.get_doc(
             {
@@ -200,7 +208,7 @@ def ensure_job_openings():
         created += 1
 
     total = frappe.db.count("Job Opening", {"name": ["in", [p["post_id"] for p in POSITIONS]]})
-    say(f"job openings: {created} created, {total} of {len(POSITIONS)} present")
+    say(f"job openings: {created} created, {retitled} retitled, {total} of {len(POSITIONS)} present")
     if total != len(POSITIONS):
         raise SystemExit("some Job Openings are missing")
 

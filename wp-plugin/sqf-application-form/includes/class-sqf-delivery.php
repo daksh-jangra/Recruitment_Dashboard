@@ -247,7 +247,7 @@ final class SQF_Delivery {
 	}
 
 	private static function time_text( $timestamp ) {
-		return $timestamp ? wp_date( 'Y-m-d H:i', (int) $timestamp ) : '—';
+		return $timestamp ? wp_date( 'Y-m-d H:i', (int) $timestamp ) : '-';
 	}
 
 	public static function render_page() {
@@ -292,7 +292,7 @@ final class SQF_Delivery {
 			echo '<td>' . esc_html( self::time_text( strtotime( (string) $meta['submitted_at'] ) ) ) . '</td>';
 			echo '<td>' . ( 'failed' === $status ? '<strong>Failed</strong>' : 'Pending' ) . '</td>';
 			echo '<td>' . (int) ( $meta['attempts'] ?? 0 ) . '</td>';
-			echo '<td>' . esc_html( 'failed' === $status ? '—' : self::time_text( $meta['next_attempt_at'] ?? 0 ) ) . '</td>';
+			echo '<td>' . esc_html( 'failed' === $status ? '-' : self::time_text( $meta['next_attempt_at'] ?? 0 ) ) . '</td>';
 			echo '<td><code>' . esc_html( (string) ( $meta['last_error'] ?? '' ) ) . '</code></td><td>';
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 			echo '<input type="hidden" name="action" value="sqf_delivery"><input type="hidden" name="task" value="resend">';

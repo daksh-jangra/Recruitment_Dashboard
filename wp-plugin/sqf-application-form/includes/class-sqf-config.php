@@ -105,7 +105,7 @@ final class SQF_Config {
 			'wrestling'     => 'Wrestling',
 		);
 		foreach ( $sports as $slug => $sport ) {
-			$add( 'head-coach-' . $slug, 'Head Coach – ' . $sport, 'sports', array( 'max_age' => 59 ) );
+			$add( 'head-coach-' . $slug, 'Head Coach - ' . $sport, 'sports', array( 'max_age' => 59 ) );
 			$add( 'coach-' . $slug, $sport . ' Coach', 'sports', array( 'max_age' => 44 ) );
 			$add( 'assistant-coach-' . $slug, $sport . ' Assistant Coach', 'sports', array( 'max_age' => 39 ) );
 		}
@@ -122,7 +122,7 @@ final class SQF_Config {
 		$add( 'regional-manager', 'Regional Manager', 'operations' );
 
 		// Technology (7).
-		$add( 'illustrator-curriculum', 'Illustrator – Curriculum Development (Class 6–12)', 'technology' );
+		$add( 'illustrator-curriculum', 'Illustrator - Curriculum Development (Class 6-12)', 'technology' );
 		$add( 'java-developer', 'Java Developer', 'technology' );
 		$add( 'dotnet-core-developer', 'Dot Net Core Developer', 'technology' );
 		$add( 'angular-developer', 'Angular Developer', 'technology' );
