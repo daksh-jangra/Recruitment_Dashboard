@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home - Sequoia HR</title>
+<link rel="stylesheet" href="hr.css">
+</head>
+<body>
+<!-- MOCKUP: fake data only. The banner below is for the mockup and is removed in the real screen. -->
+<div class="mock-banner">Mockup with fake data - <a href="index.html">all screens</a></div>
+
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="home.html"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></a>
+    <nav aria-label="Main">
+      <ul class="nav">
+        <li><a href="home.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a></li>
+        <li><a href="applications.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Applications<span class="count" title="New applications">14</span></a></li>
+        <li><a href="interviews.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Interviews</a></li>
+        <!-- Settings: shown to HR Admin only (see the plan, question about the menu) -->
+        <li><a href="settings.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>Settings</a></li>
+      </ul>
+    </nav>
+    <div class="side-foot">
+      <strong class="who">Priya Sharma</strong>
+      <span class="role muted">HR Manager</span><br>
+      <a href="login.html">Sign out</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <h1>Good morning, Priya</h1>
+        <p>Wednesday, 2 December 2026 · this week is 30 Nov - 6 Dec</p>
+      </div>
+      <div class="actions">
+        <a class="btn" href="interviews.html#schedule">Schedule interview</a>
+        <a class="btn btn-primary" href="applications.html">Review new applications</a>
+      </div>
+    </div>
+
+    <!-- Counts by stage. Each card opens the Applications list filtered to that stage. -->
+    <section aria-label="Applications by stage" class="stats">
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-new)"></span>New</span><span class="num">14</span><span class="sub">9 this week</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-review)"></span>Under review</span><span class="num">23</span><span class="sub">5 waiting over 3 days</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-short)"></span>Shortlisted</span><span class="num">8</span><span class="sub">3 not yet scheduled</span></a>
+      <a class="stat" href="interviews.html"><span class="lbl"><span class="dot" style="background:var(--st-interview)"></span>Interviews this week</span><span class="num">6</span><span class="sub">2 today</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-selected)"></span>Selected</span><span class="num">4</span><span class="sub">offer not sent yet</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-offer)"></span>Offer sent</span><span class="num">2</span><span class="sub">awaiting reply</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-joined-bg)"></span>Joined</span><span class="num">1</span><span class="sub">this month</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-rejected)"></span>Rejected</span><span class="num">31</span><span class="sub">7 this week</span></a>
+      <a class="stat" href="applications.html"><span class="lbl"><span class="dot" style="background:var(--st-hold)"></span>On hold</span><span class="num">3</span><span class="sub">&nbsp;</span></a>
+    </section>
+
+    <div class="grid-3">
+        <section class="card" aria-labelledby="attn-title">
+          <div class="card-head"><h2 id="attn-title">Needs attention</h2></div>
+          <ul class="list">
+            <li><span class="dot" style="background:var(--st-review)"></span><span class="grow">5 applications under review for more than 3 days</span><a class="btn btn-sm" href="applications.html">Open</a></li>
+            <li><span class="dot" style="background:var(--st-interview)"></span><span class="grow">3 interviews waiting for feedback</span><a class="btn btn-sm" href="interviews.html">Open</a></li>
+            <li><span class="dot" style="background:var(--st-short)"></span><span class="grow">3 shortlisted candidates without an interview</span><a class="btn btn-sm" href="applications.html">Open</a></li>
+            <li><span class="dot" style="background:var(--st-rejected)"></span><span class="grow">1 document held by the virus scan</span><a class="btn btn-sm" href="applicant.html#documents">Open</a></li>
+          </ul>
+        </section>
+
+        <section class="card" aria-labelledby="today-title">
+          <div class="card-head"><h2 id="today-title">Today's interviews</h2><a href="interviews.html">All interviews</a></div>
+          <ul class="list">
+            <li><span class="nowrap"><strong>11:00</strong></span><span class="grow"><a href="applicant.html">Ananya Iyer</a><br><span class="small muted">TGT (Math) · Round 1 - Demo class</span></span><span class="tag">In person</span></li>
+            <li><span class="nowrap"><strong>15:30</strong></span><span class="grow"><a href="applicant.html">Rohan Mehta</a><br><span class="small muted">Head Coach - Archery · Round 2 - Panel</span></span><span class="tag">Video</span></li>
+          </ul>
+        </section>
+
+        <section class="card" aria-labelledby="quick-title">
+          <div class="card-head"><h2 id="quick-title">Quick links</h2></div>
+          <ul class="list">
+            <li><span class="grow">Saved filter: <a href="applications.html">TGT with CTET</a></span></li>
+            <li><span class="grow">Saved filter: <a href="applications.html">Coaches, 5+ years</a></span></li>
+            <li><span class="grow"><a href="applications.html">Talent pool (consent given)</a></span></li>
+          </ul>
+        </section>
+    </div>
+
+    <section class="card" aria-labelledby="roles-title">
+        <div class="card-head">
+          <h2 id="roles-title">Applicants by job role</h2>
+          <a href="applications.html">Show all 64 posts</a>
+        </div>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead>
+              <tr>
+                <th scope="col">Job role</th>
+                <th scope="col" class="num" >New</th>
+                <th scope="col" class="num" >Under review</th>
+                <th scope="col" class="num" >Shortlisted</th>
+                <th scope="col" class="num">Interview</th>
+                <th scope="col" class="num" >Selected</th>
+                <th scope="col" class="num" >Offer sent</th>
+                <th scope="col" class="num">Joined</th>
+                <th scope="col" class="num" >Rejected</th>
+                <th scope="col" class="num" >On hold</th>
+                <th scope="col" class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="link-row"><th scope="row"><a href="applications.html">TGT (Math)</a></th><td class="num">3</td><td class="num">5</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num zero">0</td><td class="num zero">0</td><td class="num">6</td><td class="num zero">0</td><td class="num"><strong>18</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">PGT (English)</a></th><td class="num">2</td><td class="num">4</td><td class="num">1</td><td class="num">1</td><td class="num zero">0</td><td class="num">1</td><td class="num zero">0</td><td class="num">5</td><td class="num">1</td><td class="num"><strong>15</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">Head Coach - Archery</a></th><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num zero">0</td><td class="num zero">0</td><td class="num">3</td><td class="num zero">0</td><td class="num"><strong>9</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">TGT (Science)</a></th><td class="num">2</td><td class="num">3</td><td class="num">1</td><td class="num zero">0</td><td class="num zero">0</td><td class="num zero">0</td><td class="num zero">0</td><td class="num">4</td><td class="num zero">0</td><td class="num"><strong>10</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">Swimming Coach</a></th><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num zero">0</td><td class="num">1</td><td class="num">2</td><td class="num zero">0</td><td class="num"><strong>9</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">Physiotherapist</a></th><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num zero">0</td><td class="num">3</td><td class="num">1</td><td class="num"><strong>11</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">Java Developer</a></th><td class="num">2</td><td class="num">4</td><td class="num">1</td><td class="num">1</td><td class="num zero">0</td><td class="num zero">0</td><td class="num zero">0</td><td class="num">5</td><td class="num">1</td><td class="num"><strong>14</strong></td></tr>
+              <tr class="link-row"><th scope="row"><a href="applications.html">Warden (Female)</a></th><td class="num">1</td><td class="num">2</td><td class="num zero">0</td><td class="num zero">0</td><td class="num zero">0</td><td class="num zero">0</td><td class="num zero">0</td><td class="num">3</td><td class="num zero">0</td><td class="num"><strong>6</strong></td></tr>
+            </tbody>
+            <tfoot>
+              <tr><th scope="row">All roles</th><td class="num"><strong>14</strong></td><td class="num"><strong>23</strong></td><td class="num"><strong>8</strong></td><td class="num"><strong>6</strong></td><td class="num"><strong>4</strong></td><td class="num"><strong>2</strong></td><td class="num"><strong>1</strong></td><td class="num"><strong>31</strong></td><td class="num"><strong>3</strong></td><td class="num"><strong>92</strong></td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top:8px">Only roles with applicants are shown. Click a role to see its applicants.</p>
+      </section>
+
+  </main>
+</div>
+</body>
+</html>

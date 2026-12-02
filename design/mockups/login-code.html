@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enter code - Sequoia HR</title>
+<link rel="stylesheet" href="hr.css">
+</head>
+<body>
+<!-- MOCKUP. Step 2 of 2: the 6-digit code from an authenticator app (two-factor sign-in). -->
+<div class="mock-banner">Mockup - <a href="index.html">all screens</a></div>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></div>
+    <form class="card" style="padding:24px" action="home.html">
+      <h1 style="font-size:19px;margin-bottom:8px">Enter your code</h1>
+      <p class="small muted">Open the authenticator app on your phone and type the 6-digit code for Sequoia HR.</p>
+      <div class="field" style="margin-top:14px">
+        <label for="otp">6-digit code<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <input id="otp" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="482913">
+      </div>
+      <button class="btn btn-primary" style="width:100%" type="submit">Sign in</button>
+      <p class="small" style="margin:14px 0 0;text-align:center"><a href="login.html">Use a different account</a></p>
+    </form>
+    <p class="small muted" style="text-align:center">First time? We email you a link to set up the app.<br>Lost your phone? Ask the HR Admin to reset it.</p>
+  </div>
+</div>
+</body>
+</html>

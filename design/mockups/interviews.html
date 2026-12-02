@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interviews - Sequoia HR</title>
+<link rel="stylesheet" href="hr.css">
+</head>
+<body>
+<!-- MOCKUP: fake data only. HR view. Interviewers see the same page limited to their own interviews,
+     with "Give feedback" only (no Select / Reject / Schedule). -->
+<div class="mock-banner">Mockup with fake data - <a href="index.html">all screens</a></div>
+
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="home.html"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></a>
+    <nav aria-label="Main">
+      <ul class="nav">
+        <li><a href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a></li>
+        <li><a href="applications.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Applications<span class="count" title="New applications">14</span></a></li>
+        <li><a href="interviews.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Interviews</a></li>
+        <li><a href="settings.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>Settings</a></li>
+      </ul>
+    </nav>
+    <div class="side-foot">
+      <strong class="who">Priya Sharma</strong>
+      <span class="role muted">HR Manager</span><br>
+      <a href="login.html">Sign out</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <h1>Interviews</h1>
+        <p>6 this week · 3 waiting for feedback · 2 waiting for your decision</p>
+      </div>
+      <div class="actions"><a class="btn btn-primary" href="#schedule">Schedule interview</a></div>
+    </div>
+
+    <nav class="tabs" aria-label="Interview list">
+      <a href="#" aria-current="page">Upcoming<span class="n">6</span></a>
+      <a href="#">Waiting for feedback<span class="n">3</span></a>
+      <a href="#">Waiting for decision<span class="n">2</span></a>
+      <a href="#">Past<span class="n">17</span></a>
+    </nav>
+
+    <!-- Decision block: feedback is in, HR decides here without opening the full applicant page -->
+    <section class="card" aria-labelledby="h-dec">
+      <div class="card-head"><h2 id="h-dec">Waiting for your decision</h2></div>
+      <ul class="list">
+        <li>
+          <span class="grow">
+            <a href="applicant.html"><strong>Fatima Sheikh</strong></a> <span class="muted small">· TGT (Math) · Round 2 - Panel · 1 Dec</span><br>
+            <span class="small"><span class="stars" aria-label="Average 4.5 out of 5">★★★★½</span> 2 of 2 interviewers recommend</span>
+          </span>
+          <span class="actions">
+            <a class="btn btn-sm btn-primary" href="#">Select</a>
+            <a class="btn btn-sm" href="#schedule">Next round</a>
+            <a class="btn btn-sm btn-danger" href="applicant.html#reject">Reject</a>
+          </span>
+        </li>
+        <li>
+          <span class="grow">
+            <a href="applicant.html"><strong>Sneha Kulkarni</strong></a> <span class="muted small">· Physiotherapist · Round 1 - Practical · 30 Nov</span><br>
+            <span class="small"><span class="stars" aria-label="Average 3 out of 5">★★★</span> 1 of 2 interviewers recommend</span>
+          </span>
+          <span class="actions">
+            <a class="btn btn-sm btn-primary" href="#">Select</a>
+            <a class="btn btn-sm" href="#schedule">Next round</a>
+            <a class="btn btn-sm btn-danger" href="applicant.html#reject">Reject</a>
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <section aria-label="Upcoming interviews">
+      <div class="day">
+        <h2 class="day-head">Today · Wed 2 Dec</h2>
+        <div class="card" style="padding:4px 18px">
+          <ul class="list">
+            <li class="iv">
+              <span class="time">11:00<small>to 11:45</small></span>
+              <span><a href="applicant.html"><strong>Ananya Iyer</strong></a> <span class="muted small">· TGT (Math)</span><br>
+                <span class="small">Round 1 - Demo class · <span class="tag">In person</span> · Rahul Bose, Neha Kapoor</span></span>
+              <span class="actions"><a class="btn btn-sm" href="#">Change</a><a class="btn btn-sm" href="#">Cancel</a></span>
+            </li>
+            <li class="iv">
+              <span class="time">15:30<small>to 16:15</small></span>
+              <span><a href="applicant.html"><strong>Rohan Mehta</strong></a> <span class="muted small">· Head Coach - Archery</span><br>
+                <span class="small">Round 2 - Panel · <span class="tag">Video</span> · Amit Chauhan</span></span>
+              <span class="actions"><a class="btn btn-sm" href="#">Change</a><a class="btn btn-sm" href="#">Cancel</a></span>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div class="day">
+        <h2 class="day-head">Thu 3 Dec</h2>
+        <div class="card" style="padding:4px 18px">
+          <ul class="list">
+            <li class="iv">
+              <span class="time">10:00<small>to 10:30</small></span>
+              <span><a href="applicant.html"><strong>Arjun Reddy</strong></a> <span class="muted small">· Java Developer</span><br>
+                <span class="small">Round 1 - Technical · <span class="tag">Video</span> · Karthik Menon</span></span>
+              <span class="actions"><a class="btn btn-sm" href="#">Change</a><a class="btn btn-sm" href="#">Cancel</a></span>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div class="day">
+        <h2 class="day-head">Fri 4 Dec</h2>
+        <div class="card" style="padding:4px 18px">
+          <ul class="list">
+            <li class="iv">
+              <span class="time">11:00<small>to 11:45</small></span>
+              <span><a href="applicant-interviewer.html"><strong>Meera Nair</strong></a> <span class="muted small">· TGT (Science)</span><br>
+                <span class="small">Round 1 - Demo class · <span class="tag">In person</span> · Rahul Bose</span></span>
+              <span class="actions"><a class="btn btn-sm" href="#">Change</a><a class="btn btn-sm" href="#">Cancel</a></span>
+            </li>
+            <li class="iv">
+              <span class="time">14:00<small>to 15:00</small></span>
+              <span><a href="applicant.html"><strong>Vikram Singh</strong></a> <span class="muted small">· Swimming Coach</span><br>
+                <span class="small">Round 1 - Skill trial · <span class="tag">In person</span> · Amit Chauhan</span></span>
+              <span class="actions"><a class="btn btn-sm" href="#">Change</a><a class="btn btn-sm" href="#">Cancel</a></span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Dialog: schedule an interview -->
+<div class="modal" id="schedule" role="dialog" aria-modal="true" aria-labelledby="sch-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="sch-title">Schedule interview</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="cand">Candidate<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <select id="cand"><option>Meera Nair - TGT (Science) - SQF-261201-9PQX3T</option><option>Sneha Kulkarni - Physiotherapist</option></select>
+        <span class="hint">Only shortlisted candidates, or candidates already in interviews, are listed.</span>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="round">Round<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <select id="round"><option>Round 1 - Demo class</option><option>Round 2 - Panel</option><option>Round 1 - Technical</option><option>Round 1 - Skill trial</option></select>
+        </div>
+        <div class="field">
+          <label for="type">Type<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <select id="type"><option>In person</option><option>Video call</option><option>Phone</option></select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="date">Date<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <input id="date" type="date" value="2026-12-04">
+        </div>
+        <div class="field">
+          <label for="start">Start<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <input id="start" type="time" value="11:00">
+        </div>
+        <div class="field">
+          <label for="end">End<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <input id="end" type="time" value="11:45">
+        </div>
+      </div>
+      <fieldset class="field" style="border:0;padding:0">
+        <legend class="label" style="margin-bottom:6px">Interviewers<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></legend>
+        <div class="row" style="gap:0 12px">
+          <label class="check"><input type="checkbox" checked> Rahul Bose</label>
+          <label class="check"><input type="checkbox"> Neha Kapoor</label>
+          <label class="check"><input type="checkbox"> Amit Chauhan</label>
+          <label class="check"><input type="checkbox"> Karthik Menon</label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="where">Place or video link</label>
+        <input id="where" type="text" value="Academic block, Room 12">
+      </div>
+      <div class="field">
+        <span class="label">Reminders</span>
+        <label class="check"><input type="checkbox" checked> 1 day before</label>
+        <label class="check"><input type="checkbox" checked> 1 hour before</label>
+      </div>
+      <label class="check"><input type="checkbox" checked> Email an invitation with a calendar file (.ics) to the candidate and interviewers</label>
+      <div class="notice info" style="margin-top:6px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+        <span>The email contains only the reference number, job role, date, time and place. No personal details or documents.</span>
+      </div>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><a class="btn btn-primary" href="#">Schedule and send</a></div>
+  </div>
+</div>
+</body>
+</html>
