@@ -198,6 +198,14 @@ final class SQF_Uploads {
 				$this->error( $id, $type_message );
 				return null;
 			}
+			// A complete PDF ends with "startxref" and the offset of its
+			// cross-reference table (PDF 1.7, section 7.5.5; readers look in
+			// the last 1024 bytes). Without it the dashboard's PDF reader
+			// cannot open the file, so say so now rather than after "thank you".
+			if ( false === strpos( substr( $content, -1024 ), 'startxref' ) ) {
+				$this->error( $id, "The file for {$label} is empty or could not be read. Upload it again." );
+				return null;
+			}
 			if ( self::pdf_is_encrypted( $content ) ) {
 				$this->error( $id, "The file for {$label} is password-protected. Upload a version without a password." );
 				return null;

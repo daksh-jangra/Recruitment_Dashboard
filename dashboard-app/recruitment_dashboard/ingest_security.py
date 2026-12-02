@@ -558,9 +558,6 @@ def validate_manifest(files):
         if not match or match.group(1) not in EXTENSIONS[mime] or name in names:
             raise _invalid(path + ".stored_name")
         names.add(name)
-        # Kept for the sender's checks only; never stored (it may hold a name).
-        if not isinstance(entry["original_name"], str) or len(entry["original_name"]) > 255:
-            raise _invalid(path + ".original_name")
         size = entry["size"]
         if type(size) is not int or size < 1:
             raise _invalid(path + ".size")
@@ -571,6 +568,14 @@ def validate_manifest(files):
         source = _choice(entry["source"], path + ".source", {"uploaded", "drawn"})
         if source == "drawn" and slot != "signature":
             raise _invalid(path + ".source")
+        # Never stored (it may hold a name). A signature drawn on the form has
+        # no file name, so the plugin sends null; uploaded files have one.
+        original = entry["original_name"]
+        if source == "drawn":
+            if original is not None:
+                raise _invalid(path + ".original_name")
+        elif not isinstance(original, str) or not 0 < len(original) <= 255:
+            raise _invalid(path + ".original_name")
         counts[slot] = counts.get(slot, 0) + 1
         total += size
         result.append(

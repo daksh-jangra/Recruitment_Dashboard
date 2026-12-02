@@ -98,7 +98,8 @@ def file_entry(slot, content, mime, source="uploaded"):
     return {
         "slot": slot,
         "stored_name": secrets.token_hex(16) + "." + extension,
-        "original_name": f"fake-{slot}.{extension}",
+        # Like the plugin: a drawn signature has no original file name.
+        "original_name": None if source == "drawn" else f"fake-{slot}.{extension}",
         "size": len(content),
         "mime": mime,
         "sha256": hashlib.sha256(content).hexdigest(),

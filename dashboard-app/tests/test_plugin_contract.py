@@ -19,6 +19,7 @@ PLUGIN = ROOT / "wp-plugin" / "sqf-application-form" / "includes"
 CONFIG = (PLUGIN / "class-sqf-config.php").read_text()
 VALIDATOR = (PLUGIN / "class-sqf-validator.php").read_text()
 OUTBOX = (PLUGIN / "class-sqf-outbox.php").read_text()
+UPLOADS = (PLUGIN / "class-sqf-uploads.php").read_text()
 
 
 def php_const(name):
@@ -66,6 +67,18 @@ class PluginContractTests(unittest.TestCase):
         # HRMS Job Applicant.email_id is 140 characters; the plugin must not
         # accept longer addresses than the dashboard can store.
         self.assertTrue(re.search(r"strlen\( \$value \) > 140", VALIDATOR), "plugin email limit is not 140")
+
+    def test_drawn_signature_has_no_file_name(self):
+        # The dashboard requires original_name null for a drawn signature.
+        self.assertTrue(
+            re.search(r"\$checked\['source'\]\s*= 'drawn';\s*\$checked\['original_name'\] = null;", UPLOADS),
+            "plugin no longer sends original_name null for a drawn signature",
+        )
+
+    def test_plugin_refuses_pdfs_the_dashboard_cannot_open(self):
+        # pypdf (dashboard) needs "startxref"; the form checks it up front so an
+        # applicant is never thanked for a PDF the dashboard will refuse.
+        self.assertIn("strpos( substr( $content, -1024 ), 'startxref' )", UPLOADS)
 
     def test_outbox_schema_name_matches(self):
         self.assertIn(f"'schema'          => '{dashboard.SCHEMA}'", OUTBOX)

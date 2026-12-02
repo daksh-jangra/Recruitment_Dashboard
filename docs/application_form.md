@@ -283,7 +283,7 @@ PHP; the form must detect that (empty POST with a request body larger than
 | G-ERR-MISSING | Required document missing | Upload your {document}. |
 | G-ERR-TYPE | Content not PDF/JPG/PNG, or content/extension mismatch | {document} must be a PDF, JPG or PNG file. |
 | G-ERR-SIZE | File > 5,000,000 bytes | {document} is larger than 5 MB. Upload a smaller file. |
-| G-ERR-EMPTY | Zero-byte or unreadable file | {document} is empty or could not be read. Upload it again. |
+| G-ERR-EMPTY | Zero-byte or unreadable file, including an incomplete PDF (no `startxref` near the end) | {document} is empty or could not be read. Upload it again. |
 | G-ERR-ENCRYPTED | Password-protected PDF | {document} is password-protected. Upload a version without a password. |
 | G-ERR-TOTAL | Over 10 files / 20 MB total, or PHP discarded the POST | Your files are too large in total. Upload files totalling no more than 20 MB. |
 | H-ERR-ACCEPT | Declaration not ticked | Tick the box to accept the declaration. |

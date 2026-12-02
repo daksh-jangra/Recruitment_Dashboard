@@ -53,6 +53,8 @@ $SQF_OUTBOX_DIR/
   submissions/<uuid>/files/<random>.pdf|jpg|png
   refs/<reference>                     reservation (guarantees uniqueness)
   locks/<uuid>.lock                    one sender at a time per application
+  delivered/<uuid>.json                receipt after confirmed delivery (IDs and
+                                       times only), deleted after 2 days
   tmp/                                 staging; empty when idle
 ```
 
@@ -78,10 +80,14 @@ administrators see a notice once any are waiting.
   On a server, set `DISABLE_WP_CRON` to `true` and run
   `wp cron event run --due-now` from the system cron every 5 minutes.
 - **Retries:** network errors, 401, 429 and 5xx are retried after 1, 2, 4 … up
-  to 360 minutes (±20%), for up to 15 attempts (about 45 hours). After that,
+  to 360 minutes (±20%), counted from when the attempt ended (a hanging
+  dashboard can hold a request for up to 60 seconds), for up to 15 attempts (about 45 hours). After that,
   or right away on 400/409/413/415/422, the application is marked **failed**.
 - **Deleting the local copy:** only after the dashboard replies with the same
-  submission UUID **and** the same `SQF-…` reference. A file that no longer
+  submission UUID **and** the same `SQF-…` reference. A small receipt (IDs and
+  times, no personal data) is kept for 2 days, so if the applicant submits the
+  same form again (back button, double click; the form is valid for 24 hours)
+  they see their original reference and nothing is sent twice. A file that no longer
   matches its recorded SHA-256 is never sent; the application is marked failed.
 - **Resend:** **Tools → Application delivery** (administrators only) lists
   waiting and failed applications by reference, job and error code (no
@@ -97,7 +103,9 @@ administrators see a notice once any are waiting.
 
 - File type decided from file content (`finfo`), and it must agree with the
   extension and the slot's allowed types; images must decode; PDFs must start
-  with `%PDF-` and not be encrypted. 5,000,000 bytes per file, 10 files and
+  with `%PDF-`, end with the `startxref` marker every complete PDF has (so a
+  cut-off file is refused at once rather than later by the dashboard), and not
+  be encrypted. 5,000,000 bytes per file, 10 files and
   20,000,000 bytes per application.
 - Every value is validated against an allowlist or pattern; arrays sent in
   place of strings are rejected; control characters and `<` `>` are rejected
@@ -124,9 +132,9 @@ WordPress environment type is `local`. It runs:
 
 | Suite | What it covers |
 |---|---|
-| `tests/unit.php` (259 checks) | Sender: signing and exact bytes sent, retry timing, which replies count as success, downtime then recovery, permanent errors, gave-up, damaged local files, locks. Also every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
+| `tests/unit.php` (276 checks) | Sender: signing and exact bytes sent, retry timing, which replies count as success, downtime then recovery, permanent errors, gave-up, damaged local files, locks. Also every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
 | `tests/http.php` (110 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log, logged-out delivery actions refused |
-| `tests/delivery.php` (39 checks) | Inside WordPress, against a fake dashboard: cron schedule, the HTTP settings used (POST, no redirects, TLS verified), per-application cron event, admin page access (logged out, subscriber, bad nonce, path-like IDs), resend, no personal data or secret on the page or in the log |
+| `tests/delivery.php` (39 checks; 38 when the site is connected to a dashboard) | Inside WordPress, against a fake dashboard: cron schedule, the HTTP settings used (POST, no redirects, TLS verified), per-application cron event, admin page access (logged out, subscriber, bad nonce, path-like IDs), resend, no personal data or secret on the page or in the log |
 | Container log check | No fake applicant data in the Apache/PHP container log |
 
 Also run `local-wp/verify.sh` for the environment checks.

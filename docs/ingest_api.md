@@ -22,8 +22,10 @@ Multipart parts:
 
 The payload has `"schema": "sqf-outbox-v1"` and exactly the keys the plugin
 writes (unknown or missing keys are rejected). Each `files[]` entry gives
-`slot`, `stored_name`, `mime`, `size` and `sha256`; the dashboard checks that
-every file part matches its entry exactly, byte for byte.
+`slot`, `stored_name`, `original_name`, `mime`, `size`, `sha256` and `source`;
+the dashboard checks that every file part matches its entry exactly, byte for
+byte. `original_name` is never stored; it is `null` for a signature drawn on
+the form (`source: "drawn"`) and a file name for every uploaded file.
 
 | Slot | Count | Types |
 | --- | --- | --- |
