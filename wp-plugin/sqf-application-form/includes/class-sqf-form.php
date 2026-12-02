@@ -257,6 +257,10 @@ final class SQF_Form {
 	// ------------------------------------------------------------------------
 
 	public static function shortcode() {
+		// Block themes run wptexturize over the finished page, which would turn
+		// the " - " in job titles back into a long dash. Only pages that show
+		// this form get the filter.
+		add_filter( 'no_texturize_tags', array( __CLASS__, 'no_texturize_tags' ) );
 		ob_start();
 		if ( isset( $_GET['sqf_done'] ) && ! self::$state['submitted'] ) { // phpcs:ignore WordPress.Security.NonceVerification
 			self::render_confirmation( (string) wp_unslash( $_GET['sqf_done'] ) ); // phpcs:ignore WordPress.Security.NonceVerification
@@ -264,6 +268,16 @@ final class SQF_Form {
 			self::render_form();
 		}
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Keeps WordPress from "prettifying" dashes and quotes inside the form and
+	 * in bold text (the job title on the confirmation page). The filter
+	 * `no_texturize_tags` exists since WordPress 2.8 and is read on every
+	 * wptexturize() call (verified in WordPress 6.8.5 wp-includes/formatting.php).
+	 */
+	public static function no_texturize_tags( $tags ) {
+		return array_values( array_unique( array_merge( (array) $tags, array( 'form', 'strong' ) ) ) );
 	}
 
 	private static function render_confirmation( $token ) {
@@ -327,7 +341,7 @@ final class SQF_Form {
 		echo '<form class="sqf-form" method="post" enctype="multipart/form-data" novalidate action="' . esc_url( $action ) . '">';
 		echo '<input type="hidden" name="sqf_token" value="' . esc_attr( $token ) . '">';
 		echo '<div class="sqf-hp" aria-hidden="true"><label for="sqf-website">Leave this field empty</label><input type="text" id="sqf-website" name="website" tabindex="-1" autocomplete="off" value=""></div>';
-		echo '<p class="sqf-required-note">All fields marked (required) must be filled in.</p>';
+		echo '<p class="sqf-required-note">Fields marked <span class="sqf-star">*</span> are required.</p>';
 
 		// A. Position.
 		self::fieldset_open( 'Position' );
@@ -465,7 +479,7 @@ final class SQF_Form {
 			$teaching = ! empty( $config['teaching'] );
 			echo '<div class="sqf-doc-slot' . ( $teaching ? ' sqf-teaching' : '' ) . '">';
 			foreach ( $inputs as $n => $input ) {
-				$label = $config['label'] . ( count( $inputs ) > 1 ? ' — file ' . ( $n + 1 ) : '' );
+				$label = $config['label'] . ( count( $inputs ) > 1 ? ' (file ' . ( $n + 1 ) . ')' : '' );
 				self::file_input( $input, $label, $config['types'], $errors, 0 === $n ? $req : 'optional', $teaching && 0 === $n );
 			}
 			echo '</div>';
@@ -475,11 +489,11 @@ final class SQF_Form {
 		// H. Declaration and signature.
 		self::fieldset_open( 'Declaration' );
 		echo '<div class="sqf-declaration" id="sqf-declaration-text"><p>' . esc_html( SQF_Config::DECLARATION_TEXT ) . '</p><p class="sqf-version">Declaration version ' . esc_html( SQF_Config::DECLARATION_VERSION ) . '</p></div>';
-		self::checkbox( 'declaration_accept', 'I accept the declaration above (required)', $v, $errors );
+		self::checkbox( 'declaration_accept', 'I accept the declaration above', $v, $errors, null, null, null, 'always' );
 		self::input( 'typed_name', 'Type your full name', $v, $errors, array( 'required' => true, 'maxlength' => 140, 'autocomplete' => 'off', 'hint' => 'Exactly as you entered it in Personal details.' ) );
 		self::signature( $errors );
-		self::checkbox( 'talent_pool', SQF_Config::TALENT_POOL_TEXT . ' (optional)', $v, $errors );
-		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or longer only if you tick the box above. To ask for your data to be deleted, contact our HR team. <strong>(DRAFT — to be approved by HR.)</strong></p></div>';
+		self::checkbox( 'talent_pool', SQF_Config::TALENT_POOL_TEXT, $v, $errors );
+		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or longer only if you tick the box above. To ask for your data to be deleted, contact our HR team. <strong>(DRAFT: to be approved by HR.)</strong></p></div>';
 		self::fieldset_close();
 
 		echo '<div class="sqf-actions"><button type="submit" class="sqf-submit">Submit application</button></div>';
@@ -517,23 +531,33 @@ final class SQF_Form {
 	}
 
 	/**
-	 * Required marker. $when: always | optional | academic | pg | teaching,
-	 * or array( 'employed', bool ) for fields required only while the
-	 * applicant is currently working (the script keeps it up to date).
+	 * Required marker: a red asterisk (screen readers hear "required");
+	 * optional fields have no mark. $when: always | optional | academic | pg |
+	 * teaching, or array( 'employed', bool ) for fields required only while
+	 * the applicant is currently working. Post-dependent markers say which
+	 * posts need the field until a post is chosen; the script then shows a
+	 * plain asterisk or nothing (assets/sqf-form.js, setMarker()).
 	 */
 	private static function req_marker( $when ) {
 		if ( is_array( $when ) ) {
-			echo ' <span class="sqf-req" data-req="employed">' . ( $when[1] ? '(required)' : '(optional)' ) . '</span>';
+			echo ' <span class="sqf-req" data-req="employed">' . self::req_inner( $when[1] ) . '</span>';
 			return;
 		}
-		$text = array(
-			'always'   => '(required)',
-			'optional' => '(optional)',
-			'academic' => '(required for academic posts)',
-			'pg'       => '(required for some posts)',
-			'teaching' => '(required for PGT/TGT posts)',
-		)[ $when ];
-		echo ' <span class="sqf-req" data-req="' . esc_attr( $when ) . '">' . esc_html( $text ) . '</span>';
+		$note = array(
+			'academic' => 'for academic posts',
+			'pg'       => 'for some posts',
+			'teaching' => 'for PGT/TGT posts',
+		);
+		$inner = isset( $note[ $when ] ) ? self::req_inner( true, $note[ $when ] ) : self::req_inner( 'always' === $when );
+		echo ' <span class="sqf-req" data-req="' . esc_attr( $when ) . '">' . $inner . '</span>'; // phpcs:ignore -- built from fixed strings.
+	}
+
+	private static function req_inner( $required, $note = '' ) {
+		if ( ! $required ) {
+			return '';
+		}
+		return '<span class="sqf-star" aria-hidden="true">*</span><span class="sqf-sr">required</span>'
+			. ( '' !== $note ? ' <span class="sqf-req-note">' . esc_html( $note ) . '</span>' : '' );
 	}
 
 	private static function label( $id, $text, $required ) {
@@ -611,13 +635,17 @@ final class SQF_Form {
 		echo '</select></div>';
 	}
 
-	private static function checkbox( $name, $label, array $values, array $errors, $id = null, $input_name = null, $checked = null ) {
+	private static function checkbox( $name, $label, array $values, array $errors, $id = null, $input_name = null, $checked = null, $req = null ) {
 		$id      = $id ?: 'sqf-' . $name;
 		$checked = null === $checked ? ( '1' === self::value( $values, $name ) ) : $checked;
 		echo '<div class="sqf-field sqf-check' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
 		self::error_text( $id, $errors );
 		echo '<input type="checkbox" id="' . esc_attr( $id ) . '" name="' . esc_attr( $input_name ?: $name ) . '" value="1"' . ( $checked ? ' checked' : '' ) . self::described( $id, $errors ) . '>';
-		echo '<label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>';
+		echo '<label for="' . esc_attr( $id ) . '">' . esc_html( $label );
+		if ( null !== $req ) {
+			self::req_marker( $req );
+		}
+		echo '</label>';
 		echo '</div>';
 	}
 
@@ -638,7 +666,7 @@ final class SQF_Form {
 		self::sub_input( $name, 'grade', $id, 'Percentage / grade', $v, $errors, array( 'maxlength' => 32, 'class' => 'sqf-short' ) );
 		$sid = $id . '-subjects';
 		echo '<div class="sqf-field sqf-wide' . ( isset( $errors[ $sid ] ) ? ' sqf-has-error' : '' ) . '">';
-		echo '<label for="' . esc_attr( $sid ) . '">Subjects' . ( $subjects_required ? '' : ' <span class="sqf-req">(optional)</span>' ) . '</label>';
+		echo '<label for="' . esc_attr( $sid ) . '">Subjects' . ( $subjects_required ? '' : ' <span class="sqf-req-note">(optional)</span>' ) . '</label>';
 		self::error_text( $sid, $errors );
 		echo '<textarea id="' . esc_attr( $sid ) . '" name="' . esc_attr( $name . '[subjects]' ) . '" rows="2" maxlength="500"' . self::described( $sid, $errors ) . '>' . esc_textarea( self::value( $v, 'subjects' ) ) . '</textarea></div>';
 		echo '</div></fieldset>';

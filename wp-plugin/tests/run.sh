@@ -48,4 +48,23 @@ else
   echo "  FAIL  $hits container log line(s) contain fake applicant data"
   status=1
 fi
+echo
+echo "### Job list matches the dashboard's seed list (local-frappe/seed/positions.json)"
+plugin_jobs="$(wp eval 'echo wp_json_encode( SQF_Config::jobs() );')"
+if PLUGIN_JOBS="$plugin_jobs" python3 -I - ../local-frappe/seed/positions.json <<'PY'
+import json, os, sys
+plugin = json.loads(os.environ["PLUGIN_JOBS"])
+seed = {p["post_id"]: p for p in json.load(open(sys.argv[1], encoding="utf-8"))}
+bad = sorted(set(plugin) ^ set(seed))
+bad += [i for i in plugin if i in seed and (plugin[i]["title"], plugin[i]["category"], plugin[i]["open"])
+        != (seed[i]["title"], seed[i]["category"], seed[i]["open"])]
+long_dash = [i for i in plugin if "\u2013" in plugin[i]["title"] or "\u2014" in plugin[i]["title"]]
+for i in bad: print("  FAIL  differs between plugin and dashboard seed: " + i)
+for i in long_dash: print("  FAIL  long dash in job title: " + i)
+if not bad and not long_dash:
+    print("  PASS  all %d posts have the same ID, title, category and open flag on both sides" % len(plugin))
+    print("  PASS  no job title uses a long dash")
+sys.exit(1 if bad or long_dash else 0)
+PY
+then :; else status=1; fi
 exit $status

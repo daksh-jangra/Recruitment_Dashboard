@@ -37,7 +37,21 @@
 
 	// --- Position-dependent sections and required markers ------------------
 	var job = document.getElementById('sqf-job');
-	var reqText = { required: '(required)', optional: '(optional)' };
+	// Required: a red asterisk (screen readers hear "required"); optional: no mark.
+	// Matches SQF_Form::req_inner() in PHP.
+	function setMarker(marker, required) {
+		marker.textContent = '';
+		if (!required) { return; }
+		var star = document.createElement('span');
+		star.className = 'sqf-star';
+		star.setAttribute('aria-hidden', 'true');
+		star.textContent = '*';
+		var sr = document.createElement('span');
+		sr.className = 'sqf-sr';
+		sr.textContent = 'required';
+		marker.appendChild(star);
+		marker.appendChild(sr);
+	}
 
 	function applyJob(isChange) {
 		var option = job.options[job.selectedIndex];
@@ -63,7 +77,7 @@
 				if (rule === 'pg') { required = pg; }
 				if (rule === 'teaching') { required = bedCtet === 'required'; }
 				if (required !== null) {
-					marker.textContent = required ? reqText.required : reqText.optional;
+					setMarker(marker, required);
 				}
 			});
 		}
@@ -157,7 +171,7 @@
 		var employed = !(fresher && fresher.checked) &&
 			form.querySelector('[data-sqf-exp] [name$="[current]"]:checked') !== null;
 		form.querySelectorAll('.sqf-req[data-req="employed"]').forEach(function (marker) {
-			marker.textContent = employed ? reqText.required : reqText.optional;
+			setMarker(marker, employed);
 		});
 	}
 	applyEmployed();
