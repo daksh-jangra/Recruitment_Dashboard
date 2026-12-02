@@ -239,7 +239,19 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(format_months(25), "2 years 1 month")
 
 
+def _signature(record):
+    return next(f for f in record["files"] if f["slot"] == "signature")
+
+
 class ManifestAndUploadTests(unittest.TestCase):
+    def test_drawn_signature_has_no_file_name_like_the_plugin(self):
+        # The plugin stores a signature drawn on the form with original_name
+        # null (class-sqf-uploads.php); found in checkpoint 4 end-to-end.
+        record, _ = fresh()
+        self.assertEqual(_signature(record)["source"], "drawn")
+        self.assertIsNone(_signature(record)["original_name"])
+        validate_payload(record, now=NOW)
+
     def test_file_list_rules(self):
         cases = {
             "unknown slot": lambda r: r["files"][0].update(slot="doc_aadhaar"),
@@ -248,6 +260,9 @@ class ManifestAndUploadTests(unittest.TestCase):
             "pdf named png": lambda r: r["files"][0].update(stored_name="0" * 32 + ".png"),
             "photo as pdf": lambda r: r["files"][1].update(mime="application/pdf"),
             "same stored name": lambda r: r["files"][1].update(stored_name=r["files"][2]["stored_name"]),
+            "uploaded file without a name": lambda r: r["files"][0].update(original_name=None),
+            "uploaded file with an empty name": lambda r: r["files"][0].update(original_name=""),
+            "drawn signature with a name": lambda r: _signature(r).update(original_name="sig.png"),
         }
         for label, mutate in cases.items():
             record, _ = fresh()

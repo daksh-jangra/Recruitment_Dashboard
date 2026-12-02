@@ -41,8 +41,12 @@ final class SQF_Sender {
 	private $transport;
 	/** @var callable fn(): float in [0, 1) */
 	private $random;
+	private $clock;
 
-	public function __construct( SQF_Outbox $outbox, $url, $secret, callable $transport, callable $random = null ) {
+	/**
+	 * @param callable|null $clock Returns the current Unix time (tests pass a fake).
+	 */
+	public function __construct( SQF_Outbox $outbox, $url, $secret, callable $transport, callable $random = null, callable $clock = null ) {
 		$this->outbox    = $outbox;
 		$this->url       = $url;
 		$this->secret    = $secret;
@@ -50,6 +54,7 @@ final class SQF_Sender {
 		$this->random    = $random ?: static function () {
 			return random_int( 0, PHP_INT_MAX - 1 ) / PHP_INT_MAX;
 		};
+		$this->clock     = $clock ?: 'time';
 	}
 
 	/**
@@ -90,6 +95,7 @@ final class SQF_Sender {
 	 * @return array<string, int> Count per outcome code.
 	 */
 	public function deliver_due( $now ) {
+		$this->outbox->purge_receipts( $now );
 		$counts = array();
 		$sent   = 0;
 		foreach ( $this->outbox->uuids() as $uuid ) {
@@ -174,6 +180,7 @@ final class SQF_Sender {
 		}
 
 		list( $timestamp, $signature ) = self::sign( $request['body'], $this->secret, $now );
+		$started  = (int) call_user_func( $this->clock );
 		$response = call_user_func(
 			$this->transport,
 			$this->url,
@@ -189,6 +196,9 @@ final class SQF_Sender {
 			)
 		);
 		unset( $request );
+		// A request can take up to TIMEOUT seconds: count the retry wait from
+		// when this attempt ended, not when it started.
+		$meta['last_attempt_ended'] = $now + max( 0, (int) call_user_func( $this->clock ) - $started );
 
 		if ( isset( $response['error'] ) ) {
 			return $this->finish( $uuid, $meta, 'retry', 'transport_' . self::code_text( $response['error'] ) );
@@ -197,13 +207,13 @@ final class SQF_Sender {
 		if ( 200 === $code ) {
 			$reply = self::confirmation( isset( $response['body'] ) ? $response['body'] : '' );
 			if ( $reply && hash_equals( $uuid, $reply['submission_uuid'] ) && hash_equals( (string) $meta['reference'], $reply['reference'] ) ) {
-				$this->outbox->remove_submission( $uuid );
+				$receipt = $this->outbox->complete( $uuid, $meta, $meta['last_attempt_ended'] );
 				SQF_Security::log(
 					'delivered',
 					array(
 						'uuid'      => $uuid,
 						'reference' => $meta['reference'],
-						'code'      => $reply['status'],
+						'code'      => $reply['status'] . ( $receipt ? '' : '_no_receipt' ),
 						'attempt'   => (string) $meta['attempts'],
 					)
 				);
@@ -228,7 +238,8 @@ final class SQF_Sender {
 			unset( $meta['next_attempt_at'] );
 		} else {
 			$meta['status']          = 'pending';
-			$meta['next_attempt_at'] = (int) $meta['last_attempt_at'] + self::retry_delay( $meta['attempts'], call_user_func( $this->random ) );
+			$from                    = (int) ( $meta['last_attempt_ended'] ?? $meta['last_attempt_at'] );
+			$meta['next_attempt_at'] = $from + self::retry_delay( $meta['attempts'], call_user_func( $this->random ) );
 		}
 		try {
 			$this->outbox->update_meta( $uuid, $meta );

@@ -257,6 +257,13 @@ $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( '
 t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'empty file rejected' );
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'enc.pdf', fake_pdf( 0, true ) ), 'cv.pdf' ) ) ) );
 t_ok( isset( $r['errors']['sqf-doc_cv'] ) && false !== strpos( $r['errors']['sqf-doc_cv'], 'password' ), 'encrypted PDF rejected' );
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'cut.pdf', truncated_pdf() ), 'cv.pdf' ) ) ) );
+t_eq( $r['errors']['sqf-doc_cv'] ?? '', 'The file for CV / résumé is empty or could not be read. Upload it again.', 'incomplete PDF (cut off, no startxref) rejected with the "could not be read" message' );
+$cut = fake_pdf() . str_repeat( ' ', 1100 );
+$r   = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'tail.pdf', $cut ), 'cv.pdf' ) ) ) );
+t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'PDF whose end marker is not in the last 1024 bytes rejected' );
+$r = check_uploads( upload_set() );
+t_ok( empty( $r['errors'] ), 'complete PDFs (with startxref) accepted' );
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( '/nonexistent', 'cv.pdf', UPLOAD_ERR_INI_SIZE ) ) ) );
 t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'PHP upload_max_filesize error reported as too large' );
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( '/nonexistent', 'cv.pdf', UPLOAD_ERR_NO_FILE ) ) ) );
@@ -583,6 +590,37 @@ foreach ( glob( $sbase . '/locks/*.lock' ) as $lock_file ) {
 	$stale_locks += null === $sout->submission_dir( basename( $lock_file, '.lock' ) ) ? 1 : 0;
 }
 t_eq( $stale_locks, 0, 'lock files of delivered submissions are removed' );
+
+// =============================================================================
+t_section( 'Sender: receipts (resubmitting the same form after delivery)' );
+list( $uuid, $ref ) = $new();
+$answers = array( $ok_reply( $uuid, $ref ) );
+t_eq( $sender->deliver( $uuid, $now ), 'delivered', 'setup: delivered' );
+$receipt = $sout->find_delivered( $uuid );
+t_ok( is_array( $receipt ) && $receipt['reference'] === $ref && $receipt['delivered_at'] === $now, 'a receipt with the reference is kept after confirmation' );
+t_eq( array_keys( (array) $receipt ), array( 'submission_uuid', 'reference', 'fingerprint', 'job_title', 'submitted_at', 'delivered_at' ), 'the receipt holds identifiers and times only (no applicant data)' );
+t_eq( substr( sprintf( '%o', fileperms( $sbase . '/delivered/' . $uuid . '.json' ) ), -4 ), '0600', 'receipt file is private (0600)' );
+$again = $sout->store( $uuid, 'fp-' . $uuid, $record, $files, $copy, $utc );
+t_ok( 'duplicate' === $again['status'] && $ref === $again['meta']['reference'], 'same form submitted again after delivery: same reference, reported as a duplicate' );
+t_ok( null === $sout->submission_dir( $uuid ), 'and nothing is stored or queued again' );
+t_eq( $sout->store( $uuid, 'fp-someone-else', $record, $files, $copy, $utc )['status'], 'uuid_conflict', 'a different applicant with the same token still gets a new ID' );
+t_eq( $sender->deliver( $uuid, $now ), 'missing', 'nothing left to send for a delivered application' );
+t_eq( count( glob( $sbase . '/delivered/.receipt-*' ) ), 0, 'receipts are written atomically (no temporary files left)' );
+t_eq( $sout->purge_receipts( $now + SQF_Outbox::RECEIPT_TTL - 1 ), 0, 'receipts are kept for 2 days (outliving the 24-hour form token)' );
+$sender->deliver_due( $now + SQF_Outbox::RECEIPT_TTL + 1 );
+t_ok( null === $sout->find_delivered( $uuid ), 'the delivery run purges receipts older than 2 days' );
+
+// =============================================================================
+t_section( 'Sender: retry wait counts from the end of a slow attempt' );
+list( $uuid, $ref ) = $new();
+$ticks   = array( 1000, 1100 ); // The request took 100 seconds (dashboard hanging).
+$slow    = new SQF_Sender( $sout, 'https://dashboard.example.test/api/method/recruitment_dashboard.api.ingest', $secret, $transport, function () { return 0.5; }, function () use ( &$ticks ) { return array_shift( $ticks ); } );
+$answers = array( array( 'error' => 'http_request_failed' ) );
+t_eq( $slow->deliver( $uuid, $now ), 'retry', 'a timed-out request is retried' );
+$meta = $sout->find( $uuid );
+t_eq( $meta['last_attempt_at'], $now, 'attempt start recorded' );
+t_eq( $meta['next_attempt_at'], $now + 100 + SQF_Sender::retry_delay( 1, 0.5 ), 'next try is a full retry delay after the attempt ended, not after it started' );
+$sout->remove_submission( $uuid );
 
 // meta.json writes are atomic (no temporary files left behind).
 t_eq( count( glob( $sbase . '/submissions/*/.meta-*' ) ), 0, 'no partial meta.json files left' );

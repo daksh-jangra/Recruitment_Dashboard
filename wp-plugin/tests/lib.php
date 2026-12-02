@@ -102,16 +102,40 @@ function fixture_write( $name, $content ) {
 	return $path;
 }
 
-/** A small, valid one-page PDF (fake CV). */
+/**
+ * A small, complete one-page PDF (fake CV), with the cross-reference table and
+ * `startxref` that real PDF writers produce and the dashboard's PDF reader
+ * needs. Offsets are zero-padded, so the length grows only with $extra_bytes.
+ */
 function fake_pdf( $extra_bytes = 0, $encrypted = false ) {
-	$pdf = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
-		. "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
-		. "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\n";
+	$objects = array(
+		'<< /Type /Catalog /Pages 2 0 R >>',
+		'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+		'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+	);
+	$pdf     = "%PDF-1.4\n";
+	$offsets = array();
+	foreach ( $objects as $i => $body ) {
+		$offsets[] = strlen( $pdf );
+		$pdf      .= ( $i + 1 ) . " 0 obj {$body} endobj\n";
+	}
 	if ( $extra_bytes > 0 ) {
 		$pdf .= '% ' . str_repeat( 'x', $extra_bytes ) . "\n";
 	}
-	$pdf .= "trailer << /Root 1 0 R" . ( $encrypted ? ' /Encrypt 4 0 R' : '' ) . " >>\n%%EOF\n";
+	$xref = strlen( $pdf );
+	$pdf .= 'xref' . "\n" . '0 ' . ( count( $objects ) + 1 ) . "\n" . "0000000000 65535 f \n";
+	foreach ( $offsets as $offset ) {
+		$pdf .= sprintf( "%010d 00000 n \n", $offset );
+	}
+	$pdf .= 'trailer << /Size ' . ( count( $objects ) + 1 ) . ' /Root 1 0 R' . ( $encrypted ? ' /Encrypt 4 0 R' : '' ) . " >>\n";
+	$pdf .= sprintf( "startxref\n%010d\n%%%%EOF\n", $xref );
 	return $pdf;
+}
+
+/** The same PDF cut off part-way, as an interrupted download or copy leaves it. */
+function truncated_pdf() {
+	$pdf = fake_pdf( 2000 );
+	return substr( $pdf, 0, intdiv( strlen( $pdf ), 2 ) );
 }
 
 /** Pads a fake PDF to exactly $bytes bytes. */

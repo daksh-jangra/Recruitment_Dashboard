@@ -469,7 +469,8 @@ def test_rollback_on_file_failure():
     before = site(
         "prev = frappe.db.get_single_value('System Settings', 'max_file_size')\n"
         "frappe.db.set_single_value('System Settings', 'max_file_size', 1)\n"
-        "frappe.clear_cache()\n"
+        "frappe.db.commit()\n"  # Save before clearing the cache, or a concurrent
+        "frappe.clear_cache()\n"  # reader can put the old value back (flaky).
         "result = prev"
     )
     files_before = count_private_files()
@@ -479,6 +480,7 @@ def test_rollback_on_file_failure():
         status, _ = send(build(rec, files))
     finally:
         site("frappe.db.set_single_value('System Settings', 'max_file_size', P['prev'] or 0)\n"
+             "frappe.db.commit()\n"
              "frappe.clear_cache()", prev=before)
     record("a file over the site's size setting is refused (413) before anything is saved",
            status == 413, f"HTTP {status}")
@@ -490,7 +492,8 @@ def test_rollback_on_file_failure():
     prev = site(
         "prev = frappe.db.get_single_value('System Settings', 'allowed_file_extensions')\n"
         "frappe.db.set_single_value('System Settings', 'allowed_file_extensions', 'PDF')\n"
-        "frappe.clear_cache()\n"
+        "frappe.db.commit()\n"  # Save before clearing the cache, or a concurrent
+        "frappe.clear_cache()\n"  # reader can put the old value back (flaky).
         "result = prev"
     )
     files_before = count_private_files()
@@ -499,6 +502,7 @@ def test_rollback_on_file_failure():
         status, body = send(build(rec, files))
     finally:
         site("frappe.db.set_single_value('System Settings', 'allowed_file_extensions', P['prev'] or '')\n"
+             "frappe.db.commit()\n"
              "frappe.clear_cache()", prev=prev)
     record("a failure after the CV is written is a server error (5xx, so the sender retries)",
            500 <= status < 600, f"HTTP {status}")

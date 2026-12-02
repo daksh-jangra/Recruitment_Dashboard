@@ -78,6 +78,17 @@ cd local-wp && docker compose exec -u www-data wordpress wp cron event run --due
 The **Tools → Application delivery** page in wp-admin shows waiting and failed
 applications.
 
+The end-to-end test of the whole path (form → outbox → dashboard, including a
+resubmitted form, a lost reply and dashboard downtime) is, from the project
+root:
+
+```sh
+python3 e2e/test_wp_to_dashboard.py
+```
+
+It resets local WordPress test state and briefly stops parts of the local
+dashboard (always starting them again). Takes about 3 minutes.
+
 ## Layout
 
 | Path | Purpose |

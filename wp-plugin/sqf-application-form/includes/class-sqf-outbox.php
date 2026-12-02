@@ -10,11 +10,17 @@
  *   refs/<reference>                     reservation, contains the uuid
  *   tmp/                                 staging; renamed into place
  *   locks/<uuid>.lock                    held while a delivery is running
+ *   delivered/<uuid>.json                receipt after confirmed delivery:
+ *                                        uuid, reference, fingerprint, job
+ *                                        title, times (no applicant data)
  *
  * Each submission is written to tmp/ and then renamed into submissions/, so
  * a reader never sees a half-written application. SQF_Sender delivers each
- * one to the HR dashboard and then removes it with remove_submission(); the
- * refs/ entry stays so a reference is never issued twice.
+ * one to the HR dashboard and then calls complete(): a receipt is written and
+ * the submission removed. The receipt lets a resubmission of the same form
+ * (same token, valid 24 hours) show the original reference instead of being
+ * stored again; receipts are purged after RECEIPT_TTL. The refs/ entry stays
+ * so a reference is never issued twice.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -22,6 +28,9 @@ defined( 'ABSPATH' ) || exit;
 class SQF_Outbox_Exception extends RuntimeException {}
 
 final class SQF_Outbox {
+
+	/** Receipts outlive the 24-hour form token with a day to spare. */
+	const RECEIPT_TTL = 172800;
 
 	/** @var string */
 	private $dir;
@@ -45,7 +54,7 @@ final class SQF_Outbox {
 			}
 		}
 		$this->dir = $real;
-		foreach ( array( 'submissions', 'refs', 'tmp', 'locks' ) as $sub ) {
+		foreach ( array( 'submissions', 'refs', 'tmp', 'locks', 'delivered' ) as $sub ) {
 			$this->ensure_dir( $this->dir . '/' . $sub );
 		}
 	}
@@ -85,7 +94,7 @@ final class SQF_Outbox {
 		if ( ! SQF_Security::is_uuid4( $uuid ) ) {
 			throw new SQF_Outbox_Exception( 'invalid_uuid' );
 		}
-		$existing = $this->find( $uuid );
+		$existing = $this->find( $uuid ) ?: $this->find_delivered( $uuid );
 		if ( $existing ) {
 			return $this->existing_result( $existing, $fingerprint );
 		}
@@ -150,7 +159,7 @@ final class SQF_Outbox {
 		} catch ( Throwable $e ) {
 			$this->remove_tree( $staging );
 			@unlink( $this->dir . '/refs/' . $reference ); // phpcs:ignore
-			$raced = $this->find( $uuid );
+			$raced = $this->find( $uuid ) ?: $this->find_delivered( $uuid );
 			if ( $raced ) {
 				return $this->existing_result( $raced, $fingerprint );
 			}
@@ -229,6 +238,70 @@ final class SQF_Outbox {
 	}
 
 	/** Deletes a delivered submission, its files and its lock file; refs/ is kept. */
+	/**
+	 * Receipt of a delivered submission, or null.
+	 *
+	 * @return array<string, mixed>|null
+	 */
+	public function find_delivered( $uuid ) {
+		if ( ! SQF_Security::is_uuid4( $uuid ) ) {
+			return null;
+		}
+		$path = $this->dir . '/delivered/' . $uuid . '.json';
+		if ( ! is_file( $path ) ) {
+			return null;
+		}
+		$decoded = json_decode( (string) file_get_contents( $path ), true );
+		return is_array( $decoded ) ? $decoded : null;
+	}
+
+	/**
+	 * After the dashboard confirmed it: keep a receipt, remove the application.
+	 * The receipt is written first, so at every moment either the submission
+	 * or its receipt exists for store() to find.
+	 *
+	 * @return bool Whether the receipt was written (the submission is removed either way).
+	 */
+	public function complete( $uuid, array $meta, $now ) {
+		if ( null === $this->submission_dir( $uuid ) ) {
+			return false;
+		}
+		$receipt = array(
+			'submission_uuid' => $uuid,
+			'reference'       => (string) ( $meta['reference'] ?? '' ),
+			'fingerprint'     => (string) ( $meta['fingerprint'] ?? '' ),
+			'job_title'       => (string) ( $meta['job_title'] ?? '' ),
+			'submitted_at'    => (string) ( $meta['submitted_at'] ?? '' ),
+			'delivered_at'    => (int) $now,
+		);
+		$written = false;
+		try {
+			$tmp = $this->dir . '/delivered/.receipt-' . bin2hex( random_bytes( 6 ) ) . '.json';
+			$this->write_json( $tmp, $receipt );
+			$written = @rename( $tmp, $this->dir . '/delivered/' . $uuid . '.json' ); // phpcs:ignore
+			if ( ! $written ) {
+				@unlink( $tmp ); // phpcs:ignore
+			}
+		} catch ( Throwable $e ) {
+			$written = false;
+		}
+		$this->remove_submission( $uuid );
+		return $written;
+	}
+
+	/** Deletes receipts older than RECEIPT_TTL; returns how many. */
+	public function purge_receipts( $now ) {
+		$removed = 0;
+		foreach ( glob( $this->dir . '/delivered/*.json' ) ?: array() as $path ) {
+			$receipt = json_decode( (string) file_get_contents( $path ), true );
+			$at      = is_array( $receipt ) && isset( $receipt['delivered_at'] ) ? (int) $receipt['delivered_at'] : 0;
+			if ( $at + self::RECEIPT_TTL < $now && @unlink( $path ) ) { // phpcs:ignore
+				++$removed;
+			}
+		}
+		return $removed;
+	}
+
 	public function remove_submission( $uuid ) {
 		$dir = $this->submission_dir( $uuid );
 		if ( null !== $dir ) {
