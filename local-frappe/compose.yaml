@@ -1,0 +1,243 @@
+# Local Frappe HR dashboard (Frappe + ERPNext + HRMS + recruitment_dashboard).
+# Local development and fake data only. Nothing here touches any server.
+#
+# Based on the official frappe_docker v4.3.1 files compose.yaml,
+# overrides/compose.mariadb.yaml, overrides/compose.redis.yaml and
+# overrides/compose.noproxy.yaml (commit 4f015457e258), with these changes:
+#   - versions pinned below (the official files default to the newest release);
+#   - our app and libmagic are layered on top (see image/Dockerfile);
+#   - no forced linux/amd64 platform, so Apple Silicon runs images natively;
+#   - the HTTP port is bound to 127.0.0.1 only and nothing else is published;
+#   - the database, Redis and app servers sit on a network with no outside
+#     access; only the nginx "frontend" joins the shared integration network.
+#
+# Versions are pinned here (reviewed in git). Secrets and ports come from the
+# gitignored .env (create it with ./init-env.sh). Build first with ./build.sh.
+#
+#   Frappe      v15.128.0   (frappe/base and frappe/build images, by digest)
+#   ERPNext     v15.127.0   (apps.json)
+#   HRMS        v15.64.10   (apps.json)
+#   MariaDB     11.8.10     (by digest)
+#   Redis       8.6.8       (by digest)
+name: sqf-local-frappe
+
+x-app-image: &app_image
+  image: sqf-frappe-app:v15.128.0-local
+  # Built locally by ./build.sh; never pulled from a registry.
+  pull_policy: never
+  restart: unless-stopped
+
+x-after-configurator: &after_configurator
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+
+x-backend-defaults: &backend_defaults
+  <<: [*app_image, *after_configurator]
+  networks: [internal]
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
+
+services:
+  # --- Build-only services (used by ./build.sh, never started) -------------
+  # Step 1: the official "layered" image with ERPNext and HRMS, built from the
+  # official frappe_docker Containerfile. The FROM images are replaced by the
+  # exact digests below, so a moved tag cannot change what we build.
+  frappe-layered:
+    profiles: ["build"]
+    image: sqf-frappe-layered:v15.128.0
+    pull_policy: never
+    build:
+      context: ./.build/frappe_docker
+      dockerfile: images/layered/Containerfile
+      args:
+        FRAPPE_PATH: https://github.com/frappe/frappe
+        FRAPPE_BRANCH: v15.128.0
+      additional_contexts:
+        - frappe/build:v15.128.0=docker-image://frappe/build@sha256:5b70f520b71d52e940a756ba84e8f7c8c7ff08d3b7b8b185b51a4cf2b67060c7
+        - frappe/base:v15.128.0=docker-image://frappe/base@sha256:44d2df5ad1486e8441a2b743cc249a72f33f71a299adf00d2a407428933906f4
+      secrets: [apps_json]
+
+  # Step 2: our app and libmagic on top of the layered image.
+  frappe-app:
+    profiles: ["build"]
+    <<: *app_image
+    build:
+      context: ./image
+      additional_contexts:
+        - app=../dashboard-app
+      args:
+        BASE_IMAGE: sqf-frappe-layered:v15.128.0
+
+  # --- Runtime services ----------------------------------------------------
+  configurator:
+    <<: *app_image
+    restart: on-failure
+    networks: [internal]
+    entrypoint: ["bash", "-c"]
+    # Same as the official configurator. Writes sites/common_site_config.json.
+    command:
+      - >
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host $$DB_HOST;
+        bench set-config -gp db_port $$DB_PORT;
+        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
+        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
+        bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
+        bench set-config -gp socketio_port $$SOCKETIO_PORT;
+        bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell;
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_CACHE: redis-cache:6379
+      REDIS_QUEUE: redis-queue:6379
+      SOCKETIO_PORT: "9000"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+
+  backend:
+    <<: *backend_defaults
+    environment:
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
+      FORWARDED_ALLOW_IPS: 127.0.0.1,::1
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  frontend:
+    <<: *app_image
+    command: ["nginx-entrypoint.sh"]
+    stop_signal: SIGQUIT
+    stop_grace_period: 10s
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      NGINX_LISTEN_PORT: "8080"
+      TRUST_UPSTREAM_FORWARDED_PROTO: "off"
+      # Every request is served by the one local site, whatever host name was
+      # used (127.0.0.1 from the browser, "frappe" from WordPress later).
+      FRAPPE_SITE_NAME_HEADER: ${FRAPPE_SITE_NAME:?set in .env}
+      UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
+      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
+      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      PROXY_READ_TIMEOUT: "120"
+      # The ingest contract allows a 25 MiB request body.
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-26m}
+      NGINX_WORKER_SHUTDOWN_TIMEOUT: 8s
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    # Loopback only: the dashboard is not reachable from other machines.
+    ports:
+      - "127.0.0.1:${FRAPPE_HTTP_PORT:-8090}:8080"
+    networks:
+      internal:
+      edge:
+      integration:
+        # WordPress (checkpoint 3) will reach the dashboard as http://frappe:8080
+        aliases: [frappe]
+    depends_on:
+      backend:
+        condition: service_healthy
+      websocket:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  websocket:
+    <<: [*app_image, *after_configurator]
+    command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
+    networks: [internal]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+
+  queue-short:
+    <<: *backend_defaults
+    command: ["bench", "worker", "--queue", "short,default"]
+
+  queue-long:
+    <<: *backend_defaults
+    command: ["bench", "worker", "--queue", "long,default,short"]
+
+  scheduler:
+    <<: *backend_defaults
+    command: ["bench", "schedule"]
+
+  db:
+    image: mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
+    restart: unless-stopped
+    networks: [internal]
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set in .env}
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - db_data:/var/lib/mysql
+    # No ports published.
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 5s
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis-cache:
+    image: redis:8.6.8-alpine@sha256:91c71f9ea78fa3fe268ff832a985c48e592244f707993773f8b3e1b244ac1137
+    restart: unless-stopped
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis-queue:
+    image: redis:8.6.8-alpine@sha256:91c71f9ea78fa3fe268ff832a985c48e592244f707993773f8b3e1b244ac1137
+    restart: unless-stopped
+    networks: [internal]
+    volumes:
+      - redis_queue_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+networks:
+  # No route in or out: database, Redis, app servers and workers.
+  internal:
+    internal: true
+  # Lets the frontend publish its loopback port.
+  edge:
+  # Shared with the local WordPress stack (joined there in checkpoint 3).
+  # Only the frontend is attached here.
+  integration:
+    name: sqf-integration
+
+secrets:
+  apps_json:
+    file: ./apps.json
+
+volumes:
+  sites:
+  logs:
+  db_data:
+  redis_queue_data:

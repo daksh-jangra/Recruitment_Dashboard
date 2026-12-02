@@ -6,3 +6,6 @@ keys/
 
 # Licensed theme files (Divi) for the local site; never commit them.
 local-wp/themes/
+
+# Official frappe_docker build files fetched by local-frappe/build.sh.
+local-frappe/.build/

@@ -1,0 +1,3 @@
+# Only the Dockerfile is needed from this folder.
+*
+!Dockerfile
