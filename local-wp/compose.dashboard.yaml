@@ -1,0 +1,14 @@
+# Joins the WordPress container to the network the local HR dashboard stack
+# creates (../local-frappe), so WordPress reaches it at http://frappe:8080.
+# Only the dashboard's nginx is on that network; no port is published for it.
+# Enabled by ./connect-dashboard.sh through COMPOSE_FILE in .env.
+services:
+  wordpress:
+    networks:
+      - default
+      - sqf-integration
+
+networks:
+  sqf-integration:
+    name: sqf-integration
+    external: true

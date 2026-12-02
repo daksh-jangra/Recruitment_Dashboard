@@ -8,8 +8,10 @@
     "designation",
     "organization",
     "post_held",
-    "from_date",
-    "to_date",
+    "from_month",
+    "to_month",
+    "current",
+    "total_months",
     "total"
   ],
   "fields": [
@@ -22,7 +24,7 @@
     {
       "fieldname": "organization",
       "fieldtype": "Data",
-      "label": "Organization",
+      "label": "Organisation",
       "in_list_view": 1
     },
     {
@@ -32,14 +34,29 @@
       "in_list_view": 1
     },
     {
-      "fieldname": "from_date",
-      "fieldtype": "Date",
-      "label": "From"
+      "fieldname": "from_month",
+      "fieldtype": "Data",
+      "label": "From (YYYY-MM)",
+      "length": 7,
+      "in_list_view": 1
     },
     {
-      "fieldname": "to_date",
-      "fieldtype": "Date",
-      "label": "To"
+      "fieldname": "to_month",
+      "fieldtype": "Data",
+      "label": "To (YYYY-MM)",
+      "length": 7,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "current",
+      "fieldtype": "Check",
+      "label": "Current Job"
+    },
+    {
+      "fieldname": "total_months",
+      "fieldtype": "Int",
+      "label": "Months",
+      "non_negative": 1
     },
     {
       "fieldname": "total",

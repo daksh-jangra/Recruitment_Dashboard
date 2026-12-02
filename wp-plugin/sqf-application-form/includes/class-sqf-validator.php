@@ -528,7 +528,7 @@ final class SQF_Validator {
 	}
 
 	private function email( $value ) {
-		if ( strlen( $value ) > 254 || ! preg_match( '/^([^@\s<>]{1,64})@([^@\s.<>]+(?:\.[^@\s.<>]+)+)$/', $value, $m ) ) {
+		if ( strlen( $value ) > 140 || ! preg_match( '/^([^@\s<>]{1,64})@([^@\s.<>]+(?:\.[^@\s.<>]+)+)$/', $value, $m ) ) {
 			return null;
 		}
 		$email = $m[1] . '@' . strtolower( $m[2] );

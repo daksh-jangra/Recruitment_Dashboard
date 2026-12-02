@@ -48,9 +48,21 @@ define( 'AUTOMATIC_UPDATER_DISABLED', true );
 define( 'WP_AUTO_UPDATE_CORE', false );
 define( 'DISALLOW_FILE_EDIT', true );
 
-// Private outbox for accepted applications (outside the web root). Used from
-// checkpoint 3 onward.
+// Private outbox for accepted applications (outside the web root).
 define( 'SQF_OUTBOX_DIR', '/var/sqf-outbox' );
+
+// Delivery to the HR dashboard (optional; see connect-dashboard.sh). The
+// signing secret is read from the environment, never stored in the database
+// or in this file. Without these, applications stay in the outbox.
+foreach ( array( 'SQF_DASHBOARD_INGEST_URL', 'SQF_INGEST_HMAC_SECRET' ) as $sqf_name ) {
+	$sqf_value = getenv( $sqf_name );
+	if ( false !== $sqf_value && '' !== $sqf_value ) {
+		define( $sqf_name, $sqf_value );
+	}
+}
+unset( $sqf_name, $sqf_value );
+// Plain http is allowed only for the local Docker network (http://frappe:8080).
+define( 'SQF_INGEST_ALLOW_HTTP', '1' === getenv( 'SQF_INGEST_ALLOW_HTTP' ) );
 
 if ( ! defined( 'ABSPATH' ) ) {
 	define( 'ABSPATH', __DIR__ . '/' );

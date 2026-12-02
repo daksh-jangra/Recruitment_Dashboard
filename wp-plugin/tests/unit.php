@@ -16,7 +16,7 @@ function apply_filters( $tag, $value ) {
 	return $value;
 }
 $plugin = getenv( 'SQF_PLUGIN_DIR' ) ?: '/var/www/html/wp-content/plugins/sqf-application-form';
-foreach ( array( 'config', 'security', 'validator', 'uploads', 'outbox' ) as $class ) {
+foreach ( array( 'config', 'security', 'validator', 'uploads', 'outbox', 'sender' ) as $class ) {
 	require $plugin . '/includes/class-sqf-' . $class . '.php';
 }
 
@@ -107,6 +107,10 @@ foreach ( array( '5876543210', '987654321', '98765432101', '+1 2025550123', 'abc
 t_ok( has_error( validate( fake_application( array( 'email' => 'not-an-email' ) ) ), 'sqf-email' ), 'invalid email rejected' );
 t_ok( has_error( validate( fake_application( array( 'email_confirm' => 'other@example.test' ) ) ), 'sqf-email_confirm' ), 'email confirmation mismatch rejected' );
 t_ok( has_error( validate( fake_application( array( 'email' => 'a<b@example.test', 'email_confirm' => 'a<b@example.test' ) ) ), 'sqf-email' ), 'email with < rejected' );
+$e140 = str_repeat( 'a', 64 ) . '@' . str_repeat( 'b', 70 ) . '.test';
+t_ok( ! has_error( validate( fake_application( array( 'email' => $e140, 'email_confirm' => $e140 ) ) ), 'sqf-email' ), 'email of 140 characters accepted' );
+$e141 = 'a' . $e140;
+t_ok( has_error( validate( fake_application( array( 'email' => $e141, 'email_confirm' => $e141 ) ) ), 'sqf-email' ), 'email over 140 characters rejected (dashboard field size)' );
 
 t_section( 'Validator: address' );
 t_ok( has_error( validate( fake_application( array( 'pin' => '012345' ) ) ), 'sqf-pin' ), 'PIN starting with 0 rejected' );
@@ -399,6 +403,203 @@ try {
 } catch ( SQF_Outbox_Exception $e ) {
 	t_eq( $e->getMessage(), 'invalid_uuid', 'path-like UUID rejected' );
 }
+
+
+// =============================================================================
+t_section( 'Sender: settings' );
+$secret = str_repeat( 'k', 40 ); // Fake test secret.
+t_eq( SQF_Sender::config_error( '', $secret ), 'url_missing', 'no dashboard URL: not configured' );
+t_eq( SQF_Sender::config_error( 'http://dashboard.example.test/x', $secret ), 'url_not_https', 'plain http refused' );
+t_eq( SQF_Sender::config_error( 'http://frappe:8080/x', $secret, true ), null, 'plain http allowed only when explicitly enabled (local stack)' );
+t_eq( SQF_Sender::config_error( 'https://user:pw@dashboard.example.test/x', $secret ), 'url_invalid', 'credentials in the URL refused' );
+t_eq( SQF_Sender::config_error( 'https://dashboard.example.test/x', '' ), 'secret_missing', 'missing secret refused' );
+t_eq( SQF_Sender::config_error( 'https://dashboard.example.test/x', str_repeat( 'k', 31 ) ), 'secret_too_short', 'secret under 32 bytes refused' );
+t_eq( SQF_Sender::config_error( 'https://dashboard.example.test/x', $secret ), null, 'https URL and 32+ byte secret accepted' );
+
+t_section( 'Sender: retry timing (bounded exponential backoff)' );
+$delays = array();
+foreach ( array( 1, 2, 3, 9, 15, 40 ) as $n ) {
+	$delays[ $n ] = array( SQF_Sender::retry_delay( $n, 0.0 ), SQF_Sender::retry_delay( $n, 0.999999 ) );
+}
+t_ok( $delays[1][0] >= 60 && $delays[1][1] <= 72, 'first retry after about 1 minute (60-72 s)', var_export( $delays[1], true ) );
+t_ok( $delays[2][0] >= 96 && $delays[3][0] >= 192, 'delay doubles each attempt' );
+t_ok( $delays[9][1] <= 21600 * 1.2 && $delays[40][1] <= 21600 * 1.2 && $delays[40][0] >= 21600 * 0.8, 'delay is capped at about 6 hours' );
+$total = 0;
+for ( $n = 1; $n < SQF_Sender::MAX_ATTEMPTS; $n++ ) {
+	$total += SQF_Sender::retry_delay( $n, 0.0 );
+}
+t_ok( $total > 24 * 3600 && SQF_Sender::MAX_ATTEMPTS <= 20, 'retries stop after a bounded number of attempts spanning more than a day', 'minimum total ' . round( $total / 3600, 1 ) . ' h' );
+
+t_section( 'Sender: delivery' );
+$sbase = sys_get_temp_dir() . '/sqf-sender-test-' . bin2hex( random_bytes( 4 ) );
+mkdir( $sbase, 0700 );
+$sout = new SQF_Outbox( $sbase, array( $web ) );
+$slog = sys_get_temp_dir() . '/sqf-sender-log-' . bin2hex( random_bytes( 4 ) );
+ini_set( 'error_log', $slog );
+
+/** Fake dashboard: records each request and answers from a script. */
+$calls   = array();
+$answers = array();
+$transport = function ( $url, array $args ) use ( &$calls, &$answers ) {
+	$calls[] = array( 'url' => $url, 'args' => $args );
+	$answer  = array_shift( $answers );
+	return is_callable( $answer ) ? $answer( $args ) : $answer;
+};
+$ok_reply = function ( $uuid, $reference, $status = 'created' ) {
+	return array( 'code' => 200, 'body' => json_encode( array( 'message' => array( 'submission_uuid' => $uuid, 'reference' => $reference, 'status' => $status ) ) ) );
+};
+$sender = new SQF_Sender( $sout, 'https://dashboard.example.test/api/method/recruitment_dashboard.api.ingest', $secret, $transport, function () { return 0.5; } );
+$new = function () use ( $sout, $record, $files, $copy, $utc ) {
+	$uuid = SQF_Security::uuid4();
+	$res  = $sout->store( $uuid, 'fp-' . $uuid, $record, $files, $copy, $utc );
+	return array( $uuid, $res['meta']['reference'] );
+};
+$now = 1800000000;
+
+// A successful delivery.
+list( $uuid, $ref ) = $new();
+$stored_json = file_get_contents( $sbase . '/submissions/' . $uuid . '/submission.json' );
+$stored_bytes = array();
+foreach ( json_decode( $stored_json, true )['files'] as $f ) {
+	$stored_bytes[ $f['stored_name'] ] = file_get_contents( $sbase . '/submissions/' . $uuid . '/files/' . $f['stored_name'] );
+}
+$answers     = array( $ok_reply( $uuid, $ref ) );
+t_eq( $sender->deliver( $uuid, $now ), 'delivered', 'confirmed delivery reported as delivered' );
+$req = $calls[0]['args'];
+t_eq( $calls[0]['url'], 'https://dashboard.example.test/api/method/recruitment_dashboard.api.ingest', 'sent to the configured URL' );
+t_eq( $req['headers']['X-Recruitment-Timestamp'], (string) $now, 'timestamp header is the send time' );
+t_ok( hash_equals( hash_hmac( 'sha256', $now . '.' . $req['body'], $secret ), $req['headers']['X-Recruitment-Signature'] ), 'signature is HMAC-SHA256 of "timestamp.body"' );
+t_ok( preg_match( '/^multipart\/form-data; boundary=(----sqf[0-9a-f]{32})$/', $req['headers']['Content-Type'], $bm ) === 1, 'multipart content type with a random boundary' );
+$parts = array_slice( explode( '--' . $bm[1], $req['body'] ), 1, -1 );
+t_eq( count( $parts ), 1 + count( $files ), 'one payload part plus one part per file' );
+t_ok( false !== strpos( $parts[0], "name=\"payload\"\r\nContent-Type: application/json\r\n\r\n" . $stored_json . "\r\n" ), 'payload part is submission.json byte for byte' );
+$manifest = json_decode( $stored_json, true )['files'];
+$parts_ok = true;
+foreach ( $manifest as $i => $f ) {
+	$content  = $stored_bytes[ $f['stored_name'] ];
+	$parts_ok = $parts_ok && false !== strpos( $parts[ $i + 1 ], 'name="' . $f['slot'] . '"; filename="' . $f['stored_name'] . "\"\r\nContent-Type: " . $f['mime'] . "\r\n\r\n" . $content . "\r\n" );
+}
+t_ok( $parts_ok, 'file parts are named by slot, with the stored name and exact bytes' );
+t_ok( ! is_dir( $sbase . '/submissions/' . $uuid ), 'local copy and files deleted after confirmation' );
+t_ok( is_file( $sbase . '/refs/' . $ref ), 'reference reservation kept (never reissued)' );
+
+// A "duplicate" confirmation also counts as delivered (an earlier try got through).
+list( $uuid, $ref ) = $new();
+$answers = array( $ok_reply( $uuid, $ref, 'duplicate' ) );
+t_eq( $sender->deliver( $uuid, $now ), 'delivered', 'dashboard "duplicate" reply also confirms delivery' );
+
+// Replies that do not confirm this application keep the local copy.
+foreach ( array(
+	'reply names another reference'  => function ( $u, $r ) use ( $ok_reply ) { return $ok_reply( $u, 'SQF-261201-ZZZZZZ' ); },
+	'reply names another UUID'       => function ( $u, $r ) use ( $ok_reply ) { return $ok_reply( SQF_Security::uuid4(), $r ); },
+	'reply is not JSON'              => function () { return array( 'code' => 200, 'body' => '<html>OK</html>' ); },
+	'reply has an unknown status'    => function ( $u, $r ) use ( $ok_reply ) { return $ok_reply( $u, $r, 'queued' ); },
+) as $label => $make ) {
+	list( $uuid, $ref ) = $new();
+	$answers = array( $make( $uuid, $ref ) );
+	$result  = $sender->deliver( $uuid, $now );
+	$meta    = $sout->find( $uuid );
+	t_ok( 'retry' === $result && null !== $sout->submission_dir( $uuid ) && 'reply_mismatch' === $meta['last_error'], $label . ': kept for retry', $result );
+	$sout->remove_submission( $uuid ); // Keep later delivery runs independent.
+}
+
+// Dashboard down: retried later with backoff, nothing lost, no duplicate sends.
+list( $uuid, $ref ) = $new();
+$calls   = array();
+$answers = array( array( 'code' => 503, 'body' => '' ) );
+t_eq( $sender->deliver( $uuid, $now ), 'retry', 'HTTP 503: will retry' );
+$meta = $sout->find( $uuid );
+t_ok( 'pending' === $meta['status'] && 1 === $meta['attempts'] && 'http_503' === $meta['last_error'], 'attempt and error code recorded in meta.json' );
+t_eq( $meta['next_attempt_at'], $now + SQF_Sender::retry_delay( 1, 0.5 ), 'next attempt scheduled with backoff' );
+t_eq( $sender->deliver( $uuid, $now + 10 ), 'not_due', 'not sent again before it is due' );
+t_eq( $sender->deliver_due( $now + 10 ), array(), 'delivery run skips submissions that are not due' );
+$answers = array( array( 'error' => 'http_request_failed' ) );
+t_eq( $sender->deliver_due( $meta['next_attempt_at'] ), array( 'retry' => 1 ), 'network error: will retry' );
+$meta = $sout->find( $uuid );
+t_ok( 2 === $meta['attempts'] && 'transport_http_request_failed' === $meta['last_error'], 'second attempt recorded' );
+$answers = array( array( 'code' => 429, 'body' => '' ) );
+$sender->deliver_due( $meta['next_attempt_at'] );
+$meta    = $sout->find( $uuid );
+$answers = array( $ok_reply( $uuid, $ref ) );
+t_eq( $sender->deliver_due( $meta['next_attempt_at'] ), array( 'delivered' => 1 ), 'delivered once the dashboard is back' );
+t_eq( count( $calls ), 4, 'exactly one request per attempt' );
+$same = true;
+foreach ( $calls as $call ) {
+	$same = $same && false !== strpos( $call['args']['body'], '"submission_uuid": "' . $uuid . '"' ) && false !== strpos( $call['args']['body'], '"reference": "' . $ref . '"' );
+}
+t_ok( $same, 'every retry resends the same UUID and reference (the dashboard deduplicates)' );
+
+// 401 (for example a secret mismatch) is retried; refusals are not.
+list( $uuid, $ref ) = $new();
+$answers = array( array( 'code' => 401, 'body' => '' ) );
+t_eq( $sender->deliver( $uuid, $now ), 'retry', 'HTTP 401: will retry (fixable configuration)' );
+$pending_401 = $uuid;
+foreach ( array( 400, 409, 413, 415, 422 ) as $code ) {
+	list( $uuid, $ref ) = $new();
+	$answers = array( array( 'code' => $code, 'body' => '{"exc_type": "IngestHTTPError"}' ) );
+	$result  = $sender->deliver( $uuid, $now );
+	$meta    = $sout->find( $uuid );
+	t_ok( 'failed' === $result && 'failed' === $meta['status'] && "http_{$code}" === $meta['last_error'] && null !== $sout->submission_dir( $uuid ), "HTTP {$code}: marked failed, kept for a manual resend" );
+}
+$calls   = array();
+$answers = array( array( 'code' => 503, 'body' => '' ) );
+t_eq( $sender->deliver_due( $now + 86400 * 30 ), array( 'retry' => 1 ), 'delivery runs skip failed submissions (only the pending one is retried)' );
+t_ok( 1 === count( $calls ) && false !== strpos( $calls[0]['args']['body'], $pending_401 ), 'the one request was for the pending submission' );
+
+// Manual resend of a failed one.
+$answers = array( $ok_reply( $uuid, $ref ) );
+t_eq( $sender->resend( $uuid, $now ), 'delivered', 'manual resend delivers a failed submission' );
+t_ok( null === $sout->submission_dir( $uuid ), 'resent submission removed after confirmation' );
+
+// Bounded: give up after MAX_ATTEMPTS.
+list( $uuid, $ref ) = $new();
+$meta = $sout->find( $uuid );
+$meta['attempts'] = SQF_Sender::MAX_ATTEMPTS - 1;
+$sout->update_meta( $uuid, $meta );
+$answers = array( array( 'code' => 503, 'body' => '' ) );
+t_eq( $sender->deliver( $uuid, $now ), 'failed', 'stops retrying after ' . SQF_Sender::MAX_ATTEMPTS . ' attempts' );
+t_eq( $sout->find( $uuid )['last_error'], 'http_503_gave_up', 'gave-up reason recorded' );
+t_ok( null !== $sout->submission_dir( $uuid ), 'and the application is still kept' );
+
+// Damaged local copy: never sent.
+list( $uuid, $ref ) = $new();
+$first = json_decode( file_get_contents( $sbase . '/submissions/' . $uuid . '/submission.json' ), true )['files'][0];
+file_put_contents( $sbase . '/submissions/' . $uuid . '/files/' . $first['stored_name'], 'changed' );
+$calls = array();
+t_eq( $sender->deliver( $uuid, $now ), 'failed', 'a file that no longer matches its SHA-256 is not sent' );
+t_ok( array() === $calls && 'local_file_damaged' === $sout->find( $uuid )['last_error'], 'nothing sent; reason recorded' );
+
+// Locking: two runs never send the same application at once.
+list( $uuid, $ref ) = $new();
+$held  = $sout->lock( $uuid );
+$calls = array();
+t_eq( $sender->deliver( $uuid, $now ), 'locked', 'a submission being delivered is skipped by a second run' );
+t_eq( count( $calls ), 0, 'no request sent while locked' );
+$sout->unlock( $held, $uuid );
+$answers = array( $ok_reply( $uuid, $ref ) );
+t_eq( $sender->deliver( $uuid, $now ), 'delivered', 'delivered once the lock is released' );
+$stale_locks = 0;
+foreach ( glob( $sbase . '/locks/*.lock' ) as $lock_file ) {
+	$stale_locks += null === $sout->submission_dir( basename( $lock_file, '.lock' ) ) ? 1 : 0;
+}
+t_eq( $stale_locks, 0, 'lock files of delivered submissions are removed' );
+
+// meta.json writes are atomic (no temporary files left behind).
+t_eq( count( glob( $sbase . '/submissions/*/.meta-*' ) ), 0, 'no partial meta.json files left' );
+
+// Logs: codes and identifiers only.
+$log_text = (string) @file_get_contents( $slog );
+t_ok( false !== strpos( $log_text, 'event=delivered' ) && false !== strpos( $log_text, 'event=delivery_retry' ) && false !== strpos( $log_text, 'event=delivery_failed' ), 'delivery events are logged' );
+$pii_found = array();
+foreach ( array( 'Testkumari', 'example.test', '9876543210', '122001', 'Fake Street', '1994-05-17', $secret ) as $pii ) {
+	if ( false !== stripos( $log_text, $pii ) ) {
+		$pii_found[] = $pii === $secret ? '(secret)' : $pii;
+	}
+}
+t_ok( array() === $pii_found, 'delivery log contains no applicant data and no secret', implode( ', ', $pii_found ) );
+@unlink( $slog );
+ini_restore( 'error_log' );
+exec( 'rm -rf ' . escapeshellarg( $sbase ) );
 
 exec( 'rm -rf ' . escapeshellarg( $base ) . ' ' . escapeshellarg( $web ) );
 t_finish();

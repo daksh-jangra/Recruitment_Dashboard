@@ -2,8 +2,9 @@
 
 Checkpoint 3 of the application-form project. Implements
 [`docs/application_form.md`](../docs/application_form.md): one form for every
-Careers post, server-side validation, upload checks, and a private outbox.
-**Sending applications to the HR dashboard is not part of this phase.**
+Careers post, server-side validation, upload checks, a private outbox, and
+(since 0.4.0, phase 2) signed delivery of each application to the HR dashboard
+(see [`docs/ingest_api.md`](../docs/ingest_api.md)).
 
 | Folder | Deployed? | Purpose |
 |---|---|---|
@@ -48,11 +49,49 @@ Outbox layout (directories 0700, files 0600, owned by the web server user):
 ```text
 $SQF_OUTBOX_DIR/
   submissions/<uuid>/submission.json   full record (personal data)
-  submissions/<uuid>/meta.json         reference, job title, time, status
+  submissions/<uuid>/meta.json         reference, job title, time, delivery status
   submissions/<uuid>/files/<random>.pdf|jpg|png
   refs/<reference>                     reservation (guarantees uniqueness)
+  locks/<uuid>.lock                    one sender at a time per application
   tmp/                                 staging; empty when idle
 ```
+
+## Delivery to the HR dashboard
+
+Each stored application is sent to the dashboard as a signed request (the
+format is in `docs/ingest_api.md`). Settings come from `wp-config.php`,
+which reads them from the server environment. The secret is **never** stored
+in the database:
+
+| Constant | Purpose |
+|---|---|
+| `SQF_DASHBOARD_INGEST_URL` | Dashboard endpoint; must be `https://` |
+| `SQF_INGEST_HMAC_SECRET` | Shared secret, at least 32 bytes |
+| `SQF_INGEST_ALLOW_HTTP` | Local Docker only: allow `http://` |
+
+Without them nothing is sent; applications wait safely in the outbox and
+administrators see a notice once any are waiting.
+
+- **When:** right after an application is stored (a one-off WP-Cron event)
+  and every 5 minutes for anything still waiting (at most 20 per run).
+- **Real cron is preferred.** WP-Cron only runs when someone visits the site.
+  On a server, set `DISABLE_WP_CRON` to `true` and run
+  `wp cron event run --due-now` from the system cron every 5 minutes.
+- **Retries:** network errors, 401, 429 and 5xx are retried after 1, 2, 4 … up
+  to 360 minutes (±20%), for up to 15 attempts (about 45 hours). After that,
+  or right away on 400/409/413/415/422, the application is marked **failed**.
+- **Deleting the local copy:** only after the dashboard replies with the same
+  submission UUID **and** the same `SQF-…` reference. A file that no longer
+  matches its recorded SHA-256 is never sent; the application is marked failed.
+- **Resend:** **Tools → Application delivery** (administrators only) lists
+  waiting and failed applications by reference, job and error code (no
+  personal data), with **Resend** and **Deliver due applications now**. Both
+  check the capability and a nonce.
+- **One sender at a time:** each application is locked (`flock`) while it is
+  sent, so cron and a manual resend can never send it twice in parallel. The
+  dashboard also treats a repeat as a duplicate, not a new application.
+- **Logs:** `delivered`, `delivery_retry` and `delivery_failed` with UUID,
+  reference, HTTP status/error code and attempt number only.
 
 ## Security measures
 
@@ -85,8 +124,9 @@ WordPress environment type is `local`. It runs:
 
 | Suite | What it covers |
 |---|---|
-| `tests/unit.php` (199 checks) | Every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
-| `tests/http.php` (107 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log |
+| `tests/unit.php` (259 checks) | Sender: signing and exact bytes sent, retry timing, which replies count as success, downtime then recovery, permanent errors, gave-up, damaged local files, locks. Also every validation rule and message, upload type/size/content checks, signature checks, totals, tokens, reference format and uniqueness, IP handling, log redaction, outbox permissions, duplicates and failure clean-up |
+| `tests/http.php` (110 checks) | Real multipart submissions to the local site: valid flow and confirmation, duplicates and shared tokens, tampered tokens, XSS reflection, disguised and oversized files, encrypted PDF, blank signature, request over `post_max_size`, honeypot, hidden teaching sections, rate limit, outbox permissions, PII absent from the debug log, logged-out delivery actions refused |
+| `tests/delivery.php` (39 checks) | Inside WordPress, against a fake dashboard: cron schedule, the HTTP settings used (POST, no redirects, TLS verified), per-application cron event, admin page access (logged out, subscriber, bad nonce, path-like IDs), resend, no personal data or secret on the page or in the log |
 | Container log check | No fake applicant data in the Apache/PHP container log |
 
 Also run `local-wp/verify.sh` for the environment checks.
@@ -100,6 +140,11 @@ Also run `local-wp/verify.sh` for the environment checks.
   2026-12-01 and still needs HR confirmation; the declaration and privacy
   texts are drafts.
 - Not yet styled against the real Divi theme (no Divi files locally yet).
+- Delivery: the 6-hour cap, 15 attempts and 5-minute schedule are choices to
+  confirm with HR. A send can use up to about twice the application's size in
+  memory (about 40 MB at the 20 MB limit).
+- WP-Cron does not run reliably in the local container (no loopback request);
+  locally use `wp cron event run --due-now`. Real cron is assumed on the server.
 - Rate limiting uses WordPress transients (database); with a persistent
   object cache they move to the cache. Counting is approximate under
   simultaneous requests.

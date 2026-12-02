@@ -32,33 +32,39 @@ App publisher and license metadata remain unset until confirmed.
 
 1. Standard Job Applicant details: candidate name, email, mobile, and the
    existing `job_title` link to Job Opening.
-2. Candidate Details: date of birth, father's/husband's name, address.
-3. Qualifications: child table.
-4. Experience: child table.
-5. Declaration: declaration text, text version, accepted flag, typed name,
-   signature image.
-6. Submission Metadata: submission UUID, reference number, submitted time,
-   submitted IP.
-7. Remaining standard HRMS Job Applicant fields.
+2. Candidate Details: date of birth, father's/husband's name, address
+   (line 1, line 2, city, state, PIN code).
+3. Qualifications: child table (`Applicant Qualification`).
+4. Experience: fresher flag, total months, child table (`Applicant Experience`).
+5. Current Employment: current and expected CTC (lakh per year), notice period.
+6. Documents: photo and the optional certificate slots (two each).
+7. Declaration: declaration text, text version, accepted flag, typed name,
+   signature image (all read-only), talent-pool consent.
+8. Submission Metadata: submission UUID, reference number, form version, job
+   category, submitted and received times, submitted IP (all read-only).
+9. Remaining standard HRMS Job Applicant fields.
 
-`submission_uuid` and `reference_number` are unique fields. The ingest step
-must populate them and handle database uniqueness failures as idempotent
-duplicates. Their uniqueness behavior must be checked on the actual version-15
-site before any migration to a site containing existing Job Applicant records.
+The fields follow the plugin's outbox record one for one (`sqf-outbox-v1`, see
+`docs/ingest_api.md`). The CV is stored in the standard
+`resume_attachment` field.
 
-The signature is modeled as an `Attach Image` field only. Private file storage
-and authenticated document access are not implemented here; those are the
-documents checkpoint. Do not store real applicant data until that checkpoint
-has been completed.
+`submission_uuid` and `reference_number` are unique fields, and each Job
+Applicant record is **named** by its `SQF-…` reference. The ingest endpoint
+(`api.py`) treats a repeat of the same submission as a duplicate and returns
+the existing record; this was tested on the local version-15 site, including
+parallel requests. All uploaded files are stored as **private** File records
+attached to the applicant.
 
 ## Reproducibility and tests
 
 The two child DocTypes are stored as app DocType JSON; Job Applicant additions
-are stored as a `Custom Field` fixture. No data migration is needed for this
-initial schema, so `patches.txt` is intentionally empty. Add a versioned patch
-only when an actual data migration is required.
+are stored as a `Custom Field` fixture. One patch
+(`patches/v0_2/remove_combined_address_field.py`) removes the old single
+`address` field when migrating from the phase 2 checkpoint 2 schema. Frappe
+does not drop the old database columns; they stay empty.
 
-From the project root, run the schema contract tests with:
+From the project root, run the schema, security and plugin-contract tests with
+(no Frappe site needed):
 
 ```sh
 python3 -m unittest discover -s dashboard-app/tests -v

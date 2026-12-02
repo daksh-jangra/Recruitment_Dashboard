@@ -96,7 +96,7 @@ final class SQF_Security {
 	 * PII-free log line. Only whitelisted keys with safe values are written.
 	 */
 	public static function log( $event, array $context = array() ) {
-		$allowed = array( 'uuid', 'reference', 'job', 'code', 'errors', 'files', 'bytes' );
+		$allowed = array( 'uuid', 'reference', 'job', 'code', 'errors', 'files', 'bytes', 'attempt' );
 		$parts   = array( 'event=' . preg_replace( '/[^a-z_]/', '', $event ) );
 		foreach ( $context as $key => $value ) {
 			if ( ! in_array( $key, $allowed, true ) ) {

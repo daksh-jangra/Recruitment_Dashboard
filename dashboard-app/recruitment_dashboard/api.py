@@ -1,24 +1,56 @@
+"""Signed ingest endpoint for applications from the WordPress plugin.
+
+POST /api/method/recruitment_dashboard.api.ingest (multipart/form-data)
+
+  payload            the plugin's submission.json, byte for byte
+  <slot> (files)     one part per file in payload["files"]; field name =
+                     slot, filename = stored_name
+
+Reply (inside Frappe's {"message": ...}):
+  {"submission_uuid": ..., "reference": "SQF-...", "status": "created"|"duplicate"}
+
+A success reply is only sent after the database commit (frappe.app
+application -> sync_database), so the sender may delete its copy when the
+reply names the same UUID and reference. See docs/ingest_api.md.
+"""
+
 import hashlib
 import os
 import time
-import uuid
 
 import frappe
 from frappe.rate_limiter import rate_limit
-from frappe.utils.file_manager import delete_file, get_content_hash, save_file
 from werkzeug.exceptions import TooManyRequests
 
 from recruitment_dashboard.ingest_security import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
     IngestConfigurationError,
     IngestRequestError,
     PayloadError,
     RateLimitError,
+    UnprocessableError,
     UploadTooLargeError,
+    check_same_submission,
     create_or_get_submission,
+    inspect_file,
+    match_uploads,
     parse_payload,
-    validate_upload,
     verify_signature,
 )
+
+INGEST_ROLE = "Recruitment Ingest"
+DOCTYPE = "Job Applicant"
+
+# (slot, position within the slot) -> Job Applicant attach field
+ATTACH_FIELDS = {
+    ("doc_cv", 1): "resume_attachment",
+    ("doc_photo", 1): "applicant_photo",
+    ("signature", 1): "declaration_signature",
+}
+for _slot in ("marksheet", "degree", "bedctet", "experience"):
+    for _position in (1, 2):
+        ATTACH_FIELDS[(f"doc_{_slot}", _position)] = f"doc_{_slot}_{_position}"
 
 
 class IngestHTTPError(Exception):
@@ -32,9 +64,9 @@ def _positive_env(name, default):
     try:
         value = int(raw_value)
     except ValueError:
-        raise IngestConfigurationError("Ingest configuration is invalid.") from None
+        raise IngestConfigurationError("bad_configuration") from None
     if value <= 0:
-        raise IngestConfigurationError("Ingest configuration is invalid.")
+        raise IngestConfigurationError("bad_configuration")
     return value
 
 
@@ -42,7 +74,7 @@ def _authenticate_request(request, raw_body):
     secret = os.environ.get("RECRUITMENT_INGEST_HMAC_SECRET", "")
     user = os.environ.get("RECRUITMENT_INGEST_USER", "")
     if len(secret.encode("utf-8")) < 32 or not user or user in {"Administrator", "Guest"}:
-        raise IngestConfigurationError("Ingest authentication is not configured.")
+        raise IngestConfigurationError("ingest_not_configured")
 
     verify_signature(
         raw_body,
@@ -51,6 +83,8 @@ def _authenticate_request(request, raw_body):
         secret.encode("utf-8"),
     )
 
+    if not frappe.db.exists("User", user):
+        raise IngestConfigurationError("ingest_user_missing")
     user_doc = frappe.get_doc("User", user)
     assigned_roles = {row.role for row in user_doc.roles}
     if (
@@ -59,33 +93,22 @@ def _authenticate_request(request, raw_body):
         # Frappe v15 has no "api_access" setting (it is a section heading);
         # an API key is what would give the account API access.
         or user_doc.api_key
-        or assigned_roles != {"Recruitment Ingest"}
+        or assigned_roles != {INGEST_ROLE}
     ):
-        raise IngestConfigurationError("The configured ingest user is not least-privileged.")
+        raise IngestConfigurationError("ingest_user_not_least_privileged")
 
     frappe.set_user(user)
-    if not frappe.has_permission("Job Applicant", "create"):
-        raise IngestConfigurationError("The ingest user lacks applicant create permission.")
+    if not frappe.has_permission(DOCTYPE, "create"):
+        raise IngestConfigurationError("ingest_user_cannot_create")
     if not frappe.has_permission("File", "create"):
-        raise IngestConfigurationError("The ingest user lacks attachment permission.")
-
+        raise IngestConfigurationError("ingest_user_cannot_attach")
     for permission in (
-        "read",
-        "write",
-        "delete",
-        "submit",
-        "cancel",
-        "amend",
-        "select",
-        "report",
-        "import",
-        "export",
-        "print",
-        "email",
-        "share",
+        "read", "write", "delete", "submit", "cancel", "amend", "select",
+        "report", "import", "export", "print", "email", "share",
     ):
-        if frappe.has_permission("Job Applicant", permission):
-            raise IngestConfigurationError("The ingest user has excessive applicant permissions.")
+        # Without a document, owner-only write is not granted here.
+        if frappe.has_permission(DOCTYPE, permission):
+            raise IngestConfigurationError("ingest_user_has_excess_rights")
 
 
 def _enforce_applicant_ip_rate_limit(submitted_ip):
@@ -97,214 +120,262 @@ def _enforce_applicant_ip_rate_limit(submitted_ip):
 
     frappe.cache.set(key, 0, ex=window, nx=True)
     if frappe.cache.incrby(key, 1) > limit:
-        raise RateLimitError("Too many submissions. Try again later.")
+        raise RateLimitError("rate_limited")
 
 
-def _request_files(request, max_file_bytes):
-    if set(request.form.keys()) != {"payload"}:
-        raise PayloadError("Unexpected multipart fields.")
-    if len(request.form.getlist("payload")) != 1:
-        raise PayloadError("Exactly one JSON payload is required.")
-    if set(request.files.keys()) - {"documents", "signature"}:
-        raise PayloadError("Unexpected uploaded file fields.")
-    if len(request.files.getlist("documents")) > 20:
-        raise PayloadError("Too many uploaded documents.")
-
-    signature_files = request.files.getlist("signature")
-    if len(signature_files) != 1:
-        raise PayloadError("Exactly one signature image is required.")
-
-    validated_files = []
-    for upload in signature_files:
-        content = upload.stream.read(max_file_bytes + 1)
-        validated_files.append(
-            {
-                **validate_upload(
-                    upload.filename or "",
-                    content,
-                    max_file_bytes,
-                    is_signature=True,
-                ),
-                "kind": "signature",
-            }
-        )
-
-    for upload in request.files.getlist("documents"):
-        content = upload.stream.read(max_file_bytes + 1)
-        validated_files.append(
-            {
-                **validate_upload(
-                    upload.filename or "",
-                    content,
-                    max_file_bytes,
-                ),
-                "kind": "document",
-            }
-        )
-
-    return validated_files
+def _read_uploads(request):
+    if set(request.form.keys()) != {"payload"} or len(request.form.getlist("payload")) != 1:
+        raise PayloadError("unexpected:form_field")
+    uploads = []
+    for field in request.files.keys():
+        for upload in request.files.getlist(field):
+            if len(uploads) >= MAX_FILES:
+                raise PayloadError("unexpected:upload")
+            content = upload.stream.read(MAX_FILE_BYTES + 1)
+            uploads.append((field, upload.filename or "", content))
+    return uploads
 
 
-def _existing_submission(submission_uuid):
-    existing = frappe.db.get_value(
-        "Job Applicant",
-        {"submission_uuid": submission_uuid},
-        ["name", "reference_number"],
-        as_dict=True,
+def _find_existing(payload):
+    """The stored record for this UUID or reference, if any.
+
+    Reads straight from the database: the ingest user has no read right.
+    """
+    fields = ["name", "submission_uuid", "reference_number"]
+    found = []
+    by_uuid = frappe.db.get_value(
+        DOCTYPE, {"submission_uuid": payload["submission_uuid"]}, fields, as_dict=True
     )
-    if not existing:
+    if by_uuid:
+        found.append(by_uuid)
+    by_reference = frappe.db.get_value(DOCTYPE, payload["reference"], fields, as_dict=True)
+    if by_reference:
+        found.append(by_reference)
+    if not found:
         return None
-    return {
-        "application_id": existing.name,
-        "reference_number": existing.reference_number or existing.name,
-    }
+    for row in found:
+        check_same_submission(
+            {"submission_uuid": row.submission_uuid, "reference": row.reference_number},
+            payload,
+        )
+    return {"submission_uuid": payload["submission_uuid"], "reference": payload["reference"]}
+
+
+def _check_job_opening(job_id):
+    job = frappe.db.get_value("Job Opening", job_id, ["name", "status"], as_dict=True)
+    if not job:
+        raise UnprocessableError("job_opening_missing")
+    if job.status == "Closed":
+        # HRMS refuses applicants for closed openings (JobApplicant.before_insert).
+        raise UnprocessableError("job_opening_closed")
+
+
+def _local_datetime(utc_datetime):
+    from frappe.utils.data import convert_utc_to_system_timezone
+
+    return convert_utc_to_system_timezone(utc_datetime).replace(tzinfo=None)
 
 
 def _create_applicant(payload):
-    candidate = payload["candidate"]
+    address = payload["address"]
+    employment = payload["employment"]
     declaration = payload["declaration"]
     applicant = frappe.get_doc(
         {
-            "doctype": "Job Applicant",
-            "applicant_name": candidate["name"],
-            "email_id": candidate["email"],
-            "phone_number": candidate["mobile"],
-            "job_title": payload["source_job_opening"],
+            "doctype": DOCTYPE,
+            "applicant_name": payload["full_name"],
+            "email_id": payload["email"],
+            "phone_number": payload["mobile"],
+            "job_title": payload["job"]["id"],
             "status": "Open",
-            "date_of_birth": candidate["date_of_birth"],
-            "father_husband_name": candidate["father_husband_name"],
-            "address": candidate["address"],
-            "qualifications": payload["qualifications"],
-            "experiences": payload["experiences"],
+            "date_of_birth": payload["date_of_birth"],
+            "father_husband_name": payload["father_husband_name"],
+            "address_line1": address["line1"],
+            "address_line2": address["line2"],
+            "city": address["city"],
+            "state": address["state"],
+            "pin_code": address["pin"],
+            "qualifications": [
+                {
+                    "level": row["level"],
+                    "qualification": row["qualification"],
+                    "board_institute_university": row["board_institute_university"],
+                    "passing_year": row["passing_year"],
+                    "percentage_grade": row["percentage_grade"],
+                    "subjects": row["subjects"],
+                }
+                for row in payload["qualifications"]
+            ],
+            "is_fresher": int(payload["fresher"]),
+            "total_experience_months": payload["total_experience_months"],
+            "experiences": [
+                {
+                    "designation": row["designation"],
+                    "organization": row["organisation"],
+                    "post_held": row["post_held"],
+                    "from_month": row["from"],
+                    "to_month": row["to"],
+                    "current": int(row["current"]),
+                    "total_months": row["total_months"],
+                    "total": row["total"],
+                }
+                for row in payload["experience"]
+            ],
+            "current_ctc_lpa": employment["current_ctc_lpa"],
+            "expected_ctc_lpa": employment["expected_ctc_lpa"],
+            "notice_period": employment["notice_period"],
+            "declaration_text_version": declaration["version"],
             "declaration_text": declaration["text"],
-            "declaration_text_version": declaration["text_version"],
-            "declaration_accepted": declaration["accepted"],
+            "declaration_accepted": 1,
             "declaration_typed_name": declaration["typed_name"],
+            "talent_pool_consent": int(payload["talent_pool_consent"]),
             "submission_uuid": payload["submission_uuid"],
-            "submitted_at": frappe.utils.now_datetime(),
+            "reference_number": payload["reference"],
+            "form_version": payload["form_version"],
+            "job_category": payload["job"]["category"],
+            "submitted_at": _local_datetime(payload["submitted_at"]),
+            "received_at": frappe.utils.now_datetime(),
             "submitted_ip": payload["submitted_ip"],
         }
     )
-    applicant.insert()
-    applicant.db_set("reference_number", applicant.name, update_modified=False)
+    # The record is named by the plugin's reference, not HRMS's default
+    # (the email address), so names carry no personal data and match the
+    # number the applicant was shown.
+    applicant.insert(set_name=payload["reference"])
+    if not frappe.has_permission(DOCTYPE, "write", doc=applicant):
+        raise IngestConfigurationError("ingest_user_cannot_attach")
+    return applicant
 
-    return {
-        "application_id": applicant.name,
-        "reference_number": applicant.name,
-    }, applicant
 
-
-def _save_private_files(applicant, uploads):
-    created_files = {}
-    signature_url = None
-
+def _save_files(applicant, files, written):
+    """Stores each file privately, attached to its field. Every File created
+    is appended to `written` before it is inserted, for clean-up."""
+    values = {}
+    frappe.flags.recruitment_ingest_saving_file = True
     try:
-        for upload in uploads:
-            content = upload["content"]
-            content_hash = get_content_hash(content)
-            existing_file = frappe.db.exists(
-                "File",
-                {"content_hash": content_hash, "is_private": 1},
+        for entry in files:
+            field = ATTACH_FIELDS[(entry["slot"], entry["position"])]
+            extension = "jpg" if entry["mime"] == "image/jpeg" else entry["stored_name"].rsplit(".", 1)[1]
+            file_doc = frappe.get_doc(
+                {
+                    "doctype": "File",
+                    "file_name": f"{applicant.name}-{field}.{extension}",
+                    "content": entry["content"],
+                    "is_private": 1,
+                    "attached_to_doctype": DOCTYPE,
+                    "attached_to_name": applicant.name,
+                    "attached_to_field": field,
+                }
             )
-            filename = uuid.uuid4().hex + upload["extension"]
-            attached_field = (
-                "declaration_signature" if upload["kind"] == "signature" else None
-            )
-            previous_upload_flag = frappe.flags.get("recruitment_ingest_saving_file")
-            frappe.flags.recruitment_ingest_saving_file = True
-            try:
-                file_doc = save_file(
-                    filename,
-                    content,
-                    "Job Applicant",
-                    applicant.name,
-                    is_private=1,
-                    df=attached_field,
-                )
-            finally:
-                if previous_upload_flag:
-                    frappe.flags.recruitment_ingest_saving_file = True
-                else:
-                    frappe.flags.pop("recruitment_ingest_saving_file", None)
-            if (
-                not existing_file
-                and file_doc.attached_to_doctype == "Job Applicant"
-                and file_doc.attached_to_name == applicant.name
-            ):
-                created_files.setdefault(file_doc.file_url, set()).add(file_doc.name)
-            if attached_field:
-                signature_url = file_doc.file_url
+            written.append(file_doc)
+            file_doc.insert()
+            values[field] = file_doc.file_url
+    finally:
+        frappe.flags.pop("recruitment_ingest_saving_file", None)
+    frappe.db.set_value(DOCTYPE, applicant.name, values, update_modified=False)
 
-        if signature_url:
-            applicant.db_set("declaration_signature", signature_url, update_modified=False)
-    except Exception:
-        cleanup_failed = False
-        for file_url, file_names in created_files.items():
-            other_references = set(
-                frappe.get_all("File", filters={"file_url": file_url}, pluck="name")
-            ) - file_names
-            if other_references:
-                continue
-            try:
-                delete_file(file_url)
-            except OSError:
-                cleanup_failed = True
-        if cleanup_failed:
-            raise IngestConfigurationError(
-                "Private file cleanup failed after an upload error."
-            ) from None
-        raise
+
+def _remove_written_files(written):
+    """Backstop after a rollback: delete files this request wrote that no
+    committed File record uses. Frappe's own rollback hook covers most
+    cases; this also covers a write that failed before its hook was set."""
+    for file_doc in written:
+        url = file_doc.get("file_url") or ""
+        if not url.startswith("/private/files/"):
+            continue
+        if frappe.db.exists("File", {"file_url": url}):
+            continue  # Shared with an existing record (same content).
+        path = frappe.get_site_path("private", "files", os.path.basename(url))
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
 
 
 def _ingest(request):
     if request.method != "POST":
-        raise IngestRequestError("POST is required.")
+        raise IngestRequestError("post_required")
     if request.mimetype != "multipart/form-data":
-        raise PayloadError("A multipart request is required.")
+        raise PayloadError("unexpected:content_type")
 
     max_request_bytes = _positive_env("RECRUITMENT_MAX_REQUEST_BYTES", 25 * 1024 * 1024)
     raw_body = request.get_data(cache=True)
     if len(raw_body) > max_request_bytes:
-        raise UploadTooLargeError("The request exceeds the configured total size limit.")
+        raise UploadTooLargeError("too_large:request")
 
     _authenticate_request(request, raw_body)
-
     payload = parse_payload(request.form.get("payload"))
+
+    existing = _find_existing(payload)
+    if existing:
+        return {**existing, "status": "duplicate"}
+
     _enforce_applicant_ip_rate_limit(payload["submitted_ip"])
 
-    max_file_bytes = _positive_env("RECRUITMENT_MAX_UPLOAD_BYTES", 5_000_000)
-    uploads = _request_files(request, max_file_bytes)
+    # Every check runs before anything is written.
+    files = match_uploads(payload["files"], _read_uploads(request))
+    from frappe.core.api.file import get_max_file_size
 
-    if not frappe.db.exists("Job Opening", payload["source_job_opening"]):
-        raise PayloadError("The source Job Opening does not exist.")
+    max_file_size = get_max_file_size()
+    for entry in files:
+        if entry["size"] > max_file_size:
+            raise UploadTooLargeError("too_large:" + entry["slot"])
+        inspect_file(entry)
+    if not frappe.utils.validate_email_address(payload["email"]):
+        raise PayloadError("invalid:email")
+    _check_job_opening(payload["job"]["id"])
+
+    written = []
+
+    def rollback():
+        frappe.db.rollback()
+        _remove_written_files(written)
 
     def create():
-        return _create_applicant(payload)
+        applicant = _create_applicant(payload)
+        _save_files(applicant, files, written)
+        return {"submission_uuid": payload["submission_uuid"], "reference": applicant.name}
 
-    result, created = create_or_get_submission(
-        payload["submission_uuid"],
-        _existing_submission,
-        create,
-        frappe.DuplicateEntryError,
-    )
-    if not created:
-        return result
-
-    response, applicant = result
-    if not frappe.has_permission("Job Applicant", "write", doc=applicant):
-        raise IngestConfigurationError(
-            "The ingest user cannot attach files to the created applicant."
+    try:
+        record, created = create_or_get_submission(
+            lambda: _find_existing(payload),
+            create,
+            (frappe.DuplicateEntryError, frappe.UniqueValidationError),
+            rollback,
         )
-    _save_private_files(applicant, uploads)
-    return response
+    except BaseException:
+        rollback()
+        raise
+    return {**record, "status": "created" if created else "duplicate"}
+
+
+def _discard_messages():
+    # Frappe puts msgprint text (which can quote field values) in replies.
+    frappe.clear_messages()
+    frappe.local.message_log = []
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=120, seconds=60, methods=["POST"])
 def ingest():
+    # Frappe writes the request's form data to logs/frappe.log for any
+    # 5xx error (frappe.app.log_error_snapshot). The payload is read from
+    # the request itself, so drop the parsed copy first.
+    frappe.local.form_dict = frappe._dict()
     try:
         return _ingest(frappe.local.request)
     except RateLimitError as error:
+        _discard_messages()
         raise TooManyRequests(description=str(error)) from None
     except IngestRequestError as error:
+        _discard_messages()
         raise IngestHTTPError(error.status_code, str(error)) from None
+    except Exception as error:
+        frappe.db.rollback()
+        _discard_messages()
+        # The exception text may quote applicant data; log its type only.
+        frappe.log_error(
+            title="Recruitment ingest: internal error",
+            message=f"error_type={type(error).__name__}",
+        )
+        raise IngestHTTPError(500, "internal_error") from None
