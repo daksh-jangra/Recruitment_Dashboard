@@ -654,3 +654,56 @@ def delete_filter(id=None):  # noqa: A002 (name used by the screen)
         raise frappe.DoesNotExistError("Saved filter not found.")
     frappe.delete_doc(SAVED_FILTER, id, ignore_permissions=True, force=True)
     return {"filters": _my_filters()}
+
+
+# --- Audit log and HR team (checkpoint 7) -------------------------------------
+
+
+@frappe.whitelist(methods=["GET"])
+def list_audit(**_kwargs):
+    """Audit log (HR Admin, HR Manager, Auditor). Read-only; references, never names."""
+    from recruitment_dashboard.hiring import audit
+
+    require_screen("audit")
+    raw = {key: value for key, value in (frappe.local.form_dict or {}).items() if key != "cmd"}
+    if set(raw) - {"who", "kind", "reference", "date_from", "date_to", "page"}:
+        frappe.throw("Unknown filter.", frappe.ValidationError)
+    try:
+        args = rules.parse_audit_args(raw)
+    except ValueError:
+        frappe.throw("Invalid filter.", frappe.ValidationError)
+    return audit.list_audit(args)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_team():
+    """Settings > HR team (HR Admin): who has an HR role, whether the email
+    code is required, last sign-in and whether the account is locked now."""
+    from frappe.auth import get_login_attempt_tracker
+    from frappe.twofactor import two_factor_is_enabled
+
+    require_screen("settings")
+    rows = frappe.db.sql(
+        """select u.name, u.full_name, u.enabled, u.last_login, group_concat(r.role) as roles
+           from `tabUser` u join `tabHas Role` r on r.parent = u.name and r.parenttype = 'User'
+           where r.role in %(roles)s group by u.name order by u.full_name""",
+        {"roles": tuple(rules.HIRING_ROLES)},
+        as_dict=True,
+    )
+    team = []
+    for row in rows:
+        tracker = get_login_attempt_tracker(row.name, raise_locked_exception=False)
+        team.append({
+            "name": row.full_name or row.name,
+            "email": row.name,
+            "role": rules.role_label((row.roles or "").split(",")),
+            "active": bool(row.enabled),
+            "email_code": bool(two_factor_is_enabled(user=row.name)),
+            "last_sign_in": applicants._iso(row.last_login),
+            "locked": not tracker.is_user_allowed(),
+        })
+    return {
+        "team": team,
+        "session_hours": (frappe.db.get_single_value("System Settings", "session_expiry") or "").split(":")[0],
+        "code_minutes": 5,
+    }

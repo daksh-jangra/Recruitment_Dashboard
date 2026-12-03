@@ -59,8 +59,8 @@ ACCOUNTS = {
 NO_ROLE = "no.role@example.test"
 
 EXPECTED_MENU = {
-    "Hiring Admin": ["Home", "Applications", "Interviews", "Settings"],
-    "Hiring Manager": ["Home", "Applications", "Interviews"],
+    "Hiring Admin": ["Home", "Applications", "Interviews", "Audit log", "Settings"],
+    "Hiring Manager": ["Home", "Applications", "Interviews", "Audit log"],
     "Hiring Interviewer": ["My interviews"],
     "Hiring Auditor": ["Home", "Applications", "Audit log"],
 }
@@ -120,12 +120,14 @@ class Browser:
     def page(self, path):
         return self.request(path, accept="text/html")
 
-    def login(self, user, password):
-        status, _h, body = self.request("/api/method/login", data={"usr": user, "pwd": password})
-        try:
-            return status, json.loads(body or b"{}")
-        except ValueError:
-            return status, {}
+    def login(self, user, password, code=True):
+        """Password, then the emailed code (checkpoint 7, see signin.py)."""
+        from signin import sign_in  # noqa: PLC0415
+
+        def post(data):
+            status, _h, body = self.request("/api/method/login", data=data)
+            return status, body
+        return sign_in(post, user, password, code=code)
 
 
 def nav_labels(html):

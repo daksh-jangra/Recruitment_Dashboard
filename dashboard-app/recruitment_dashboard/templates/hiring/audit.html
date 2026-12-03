@@ -1,0 +1,61 @@
+{#- Audit log (checkpoint 7). HR Admin, HR Manager and Auditor. Filled by
+    hiring.js from list_audit: read-only, reference numbers only (never
+    applicant names). Nobody can change or delete an entry. -#}
+    <div class="page-head">
+      <div>
+        <h1>{{ screen_label | e }}</h1>
+        <p><span id="audit-total">-</span> entries · who did what and when. Entries cannot be changed or deleted.</p>
+      </div>
+    </div>
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>The audit log could not be loaded. Please refresh the page.</span>
+    </div>
+
+    <section class="card" aria-label="Filters" style="padding:14px 16px">
+      <form class="filters" id="audit-filters" onsubmit="return false">
+        <div class="field">
+          <label for="who">Person</label>
+          <select id="who"><option value="">Everyone</option></select>
+        </div>
+        <div class="field">
+          <label for="kind">Action</label>
+          <select id="kind"><option value="">All actions</option></select>
+        </div>
+        <div class="field">
+          <label for="reference">Reference</label>
+          <input id="reference" type="search" maxlength="17" placeholder="SQF-…" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="date_from">From</label>
+          <input id="date_from" type="date">
+        </div>
+        <div class="field">
+          <label for="date_to">To</label>
+          <input id="date_to" type="date">
+        </div>
+      </form>
+      <p class="small" id="audit-error" style="color:var(--accent-text);margin:8px 0 0" role="alert"></p>
+    </section>
+
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Audit log</caption>
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">Person</th>
+            <th scope="col">Action</th>
+            <th scope="col">Reference</th>
+            <th scope="col">Details</th>
+            <th scope="col">IP address</th>
+          </tr>
+        </thead>
+        <tbody id="audit-rows" aria-busy="true"></tbody>
+      </table>
+      <p class="muted" id="audit-none" style="padding:16px" hidden>Nothing matches these filters.</p>
+    </div>
+    <div class="table-foot">
+      <span id="audit-showing"></span>
+      <span class="actions"><button type="button" class="btn btn-sm" id="audit-prev">Previous</button><button type="button" class="btn btn-sm" id="audit-next">Next</button></span>
+    </div>

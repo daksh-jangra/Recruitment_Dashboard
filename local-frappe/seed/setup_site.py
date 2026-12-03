@@ -332,6 +332,20 @@ def ensure_local_email_account():
     say(f"email: outgoing to the local fake mailbox (Mailpit) as {SENDER_NAME} <{LOCAL_SENDER}>")
 
 
+LOCAL_ADMIN_EMAIL = "admin@example.test"
+
+
+def ensure_admin_email():
+    """Administrator needs the sign-in code too (checkpoint 7). Frappe installs
+    it with admin@example.com and marks that address "never email"
+    (Email Unsubscribe, global), so the code would be silently dropped.
+    Locally it gets a fake address that lands in Mailpit; the real address is
+    set at go-live."""
+    if frappe.db.get_value("User", "Administrator", "email") != LOCAL_ADMIN_EMAIL:
+        frappe.db.set_value("User", "Administrator", "email", LOCAL_ADMIN_EMAIL)
+    say(f"Administrator: sign-in codes go to {LOCAL_ADMIN_EMAIL} (fake mailbox)")
+
+
 def ensure_interview_rounds():
     from recruitment_dashboard.hiring.setup import ensure_interview_rounds as ensure
 
@@ -449,6 +463,7 @@ def main():
         ensure_hr_test_users()
         ensure_fake_applicants()
         ensure_local_email_account()
+        ensure_admin_email()
         ensure_interview_rounds()
         frappe.db.commit()
     except BaseException:

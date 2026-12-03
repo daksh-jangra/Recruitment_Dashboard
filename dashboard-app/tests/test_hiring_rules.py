@@ -39,8 +39,8 @@ class RoleTests(unittest.TestCase):
         def keys(roles):
             return [key for key, _path, _label in rules.menu_for(roles)]
 
-        self.assertEqual(keys([ADMIN]), ["home", "applications", "interviews", "settings"])
-        self.assertEqual(keys([MANAGER]), ["home", "applications", "interviews"])
+        self.assertEqual(keys([ADMIN]), ["home", "applications", "interviews", "audit", "settings"])
+        self.assertEqual(keys([MANAGER]), ["home", "applications", "interviews", "audit"])
         self.assertEqual(keys([INTERVIEWER]), ["interviews"])
         self.assertEqual(keys([AUDITOR]), ["home", "applications", "audit"])
         self.assertEqual(keys(["System Manager", "Guest"]), [])
@@ -496,6 +496,54 @@ class EmailsAndSavedFiltersTest(unittest.TestCase):
         options = next(f["options"] for f in event["fields"] if f["fieldname"] == "event").split("\n")
         for name in ("Email sent", "Email held", "Email withdrawn", "Applied again"):
             self.assertIn(name, options)
+
+
+class AuditAndSignInTest(unittest.TestCase):
+    """Checkpoint 7: audit log filters and sign-in settings."""
+
+    def test_audit_filters(self):
+        args = rules.parse_audit_args({"who": "hr.admin@example.test", "kind": "sign_in",
+                                       "reference": "sqf-261203-ab12cd", "date_from": "2026-12-01",
+                                       "date_to": "2026-12-03", "page": "2"})
+        self.assertEqual(args["reference"], "SQF-261203-AB12CD")
+        self.assertEqual(args["page"], 2)
+        self.assertEqual(rules.parse_audit_args({})["kind"], "")
+        for bad in ({"kind": "everything"}, {"reference": "SQF-1"}, {"reference": "x' or 1=1"},
+                    {"date_from": "03/12/2026"}, {"date_from": "2026-12-04", "date_to": "2026-12-03"},
+                    {"page": "0"}, {"page": "-1"}, {"who": "x" * 141}):
+            with self.assertRaises(ValueError, msg=bad):
+                rules.parse_audit_args(bad)
+
+    def test_every_history_event_is_in_an_audit_group(self):
+        event = json.loads((PACKAGE_ROOT / "recruitment_dashboard" / "doctype" / "hiring_event"
+                            / "hiring_event.json").read_text(encoding="utf-8"))
+        options = next(f["options"] for f in event["fields"] if f["fieldname"] == "event").split("\n")
+        grouped = {a for actions in rules.AUDIT_KINDS.values() for a in actions}
+        self.assertEqual(set(options) - grouped, set())
+        self.assertEqual(set(rules.AUDIT_KINDS), set(rules.AUDIT_KIND_LABELS))
+
+    def test_audit_screen_roles_match_the_approved_plan(self):
+        self.assertEqual(rules.SCREEN_ACCESS["audit"], {ADMIN, MANAGER, AUDITOR})
+        self.assertEqual(rules.SCREEN_ACCESS["settings"], {ADMIN})
+
+    def test_sign_in_settings_are_the_agreed_ones(self):
+        tree = ast.parse((PACKAGE_ROOT / "hiring" / "setup.py").read_text(encoding="utf-8"))
+        consts = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
+                  if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                  and n.targets[0].id in ("SIGN_IN", "AUDIT_DAYS")}
+        self.assertEqual(consts["SIGN_IN"], {
+            "enable_two_factor_auth": 1, "two_factor_method": "Email", "otp_issuer_name": "Sequoia HR",
+            "login_with_email_link": 0, "allow_consecutive_login_attempts": 4,
+            "allow_login_after_fail": 600, "session_expiry": "08:00"})
+        self.assertEqual(consts["AUDIT_DAYS"], 730)
+        setup_py = (PACKAGE_ROOT / "hiring" / "setup.py").read_text()
+        self.assertIn("ensure_sign_in_security()", setup_py.split("def after_migrate")[1])
+
+    def test_lockout_hook_is_registered(self):
+        tree = ast.parse((PACKAGE_ROOT / "hooks.py").read_text(encoding="utf-8"))
+        hooks = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
+                 if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)}
+        self.assertIn("recruitment_dashboard.hiring.audit.record_lockout", hooks["after_request"])
 
 
 if __name__ == "__main__":

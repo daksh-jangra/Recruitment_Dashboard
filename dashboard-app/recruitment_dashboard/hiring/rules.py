@@ -57,8 +57,8 @@ MENU_PARENT = {"applicant": "applications", "documents": "applications", "interv
 
 # Menu per role, in order (approved mockups and plan section 1).
 MENUS = {
-    ADMIN: ("home", "applications", "interviews", "settings"),
-    MANAGER: ("home", "applications", "interviews"),
+    ADMIN: ("home", "applications", "interviews", "audit", "settings"),
+    MANAGER: ("home", "applications", "interviews", "audit"),
     INTERVIEWER: ("interviews",),
     AUDITOR: ("home", "applications", "audit"),
 }
@@ -360,6 +360,61 @@ def check_filter_label(label):
     if PHONE_LIKE.search(label):
         return "Please do not write phone numbers here."
     return None
+
+
+# Audit log (checkpoint 7): groups of actions the screen can filter by.
+AUDIT_KINDS = {
+    "sign_in": ("Signed in", "Signed out", "Sign-in failed", "Account locked"),
+    "stage": ("Stage changed",),
+    "reveal": ("Personal details revealed",),
+    "documents": ("Document opened", "Document downloaded", "Application record opened",
+                  "Application record created", "Document held by virus scan"),
+    "notes": ("Note added",),
+    "interviews": ("Interview scheduled", "Interview changed", "Interview cancelled",
+                   "Interview feedback given", "Interview decided", "Interview invitation sent"),
+    "emails": ("Email sent", "Email held", "Email withdrawn", "Applied again"),
+}
+AUDIT_KIND_LABELS = {
+    "sign_in": "Sign-in", "stage": "Stage changes", "reveal": "Personal details revealed",
+    "documents": "Documents", "notes": "Notes", "interviews": "Interviews", "emails": "Emails and duplicates",
+}
+AUDIT_PAGE_SIZE = 50
+_REFERENCE = re.compile(r"^SQF-\d{6}-[A-Z0-9]{6}$")
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_audit_args(args):
+    """Validate the audit log query; raise ValueError on bad input."""
+    args = args or {}
+
+    def text(key, limit=140):
+        value = args.get(key)
+        if value is None or value == "":
+            return ""
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(key)
+        return value.strip()
+
+    who = text("who")
+    kind = text("kind")
+    if kind and kind not in AUDIT_KINDS:
+        raise ValueError("kind")
+    reference = text("reference", 20).upper()
+    if reference and not _REFERENCE.match(reference):
+        raise ValueError("reference")
+    dates = {}
+    for key in ("date_from", "date_to"):
+        value = text(key, 10)
+        if value and not _ISO_DATE.match(value):
+            raise ValueError(key)
+        dates[key] = value
+    if dates["date_from"] and dates["date_to"] and dates["date_from"] > dates["date_to"]:
+        raise ValueError("date_to")
+    page = text("page", 5) or "1"
+    if not page.isdigit() or not 1 <= int(page) <= 10000:
+        raise ValueError("page")
+    return {"who": who, "kind": kind, "reference": reference, "date_from": dates["date_from"],
+            "date_to": dates["date_to"], "page": int(page)}
 
 
 # --- Documents and application records (checkpoint 4) -----------------------

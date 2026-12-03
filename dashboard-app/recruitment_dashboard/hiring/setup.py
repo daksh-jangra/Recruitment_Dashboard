@@ -8,7 +8,7 @@ Each role:
   - gets no document permissions at all. The HR screen reads data through
     our own methods, which check the role (hiring/api.py).
 
-Two-factor sign-in for these roles is switched on in checkpoint 7.
+Sign-in security (checkpoint 7) is set in ensure_sign_in_security().
 """
 
 import frappe
@@ -87,8 +87,63 @@ def ensure_no_erpnext_email_footer():
     frappe.db.set_default("disable_standard_email_footer", 1)
 
 
+# Sign-in security (checkpoint 7, decisions 2026-12-03). Frappe 15 System
+# Settings fields (frappe/core/doctype/system_settings/system_settings.json).
+SIGN_IN = {
+    "enable_two_factor_auth": 1,
+    "two_factor_method": "Email",          # a 6-digit code by email, valid 5 minutes (frappe/twofactor.py)
+    "otp_issuer_name": "Sequoia HR",       # code email subject: "Login Verification Code from Sequoia HR"
+    "login_with_email_link": 0,            # the email link signs in WITHOUT the code (www/login.py login_via_key)
+    # Locked on the 5th wrong password or code, for 10 minutes. Frappe locks
+    # when the count of wrong tries EXCEEDS this number
+    # (auth.py LoginAttemptTracker.is_user_allowed: count > max), so 4 = locked
+    # after 5 wrong tries.
+    "allow_consecutive_login_attempts": 4,
+    "allow_login_after_fail": 600,         # seconds
+    "session_expiry": "08:00",             # signed out after 8 hours
+}
+# How long Frappe keeps its sign-in records (Activity Log); the audit log keeps 2 years.
+AUDIT_DAYS = 730
+
+
+def ensure_sign_in_security():
+    """Two-step sign-in by email code for every account that signs in with a
+    password. Frappe asks for the code when any of the user's roles has
+    Role.two_factor_auth (twofactor.two_factor_is_enabled_for_); "All" covers
+    every user, as Frappe itself does when 2FA is switched on in System
+    Settings. The website's delivery account never signs in with a password
+    (api.py checks a signature and calls frappe.set_user), so it is unaffected."""
+    changed = False
+    for field, value in SIGN_IN.items():
+        if frappe.db.get_single_value("System Settings", field) != value:
+            frappe.db.set_single_value("System Settings", field, value)
+            changed = True
+        # Saving System Settings normally also copies each field to the global
+        # defaults (SystemSettings.set_defaults), and some readers use that
+        # copy: the session length comes from get_global_default("session_expiry")
+        # (frappe/sessions.py get_expiry_period).
+        if str(frappe.db.get_default(field)) != str(value):
+            frappe.db.set_default(field, value)
+            changed = True
+    if changed:
+        frappe.cache.delete_value("system_settings")  # frappe.get_system_settings() cache
+    for role in ("All",) + tuple(HIRING_ROLES) + ("Administrator", "System Manager"):
+        if frappe.db.exists("Role", role) and not frappe.db.get_value("Role", role, "two_factor_auth"):
+            frappe.db.set_value("Role", role, "two_factor_auth", 1)
+            changed = True
+
+    log = frappe.get_single("Log Settings")
+    entry = next((e for e in log.logs_to_clear if e.ref_doctype == "Activity Log"), None)
+    if entry is None or entry.days != AUDIT_DAYS:
+        log.register_doctype("Activity Log", AUDIT_DAYS)
+        log.save(ignore_permissions=True)
+    if changed:
+        frappe.clear_cache()
+
+
 def after_migrate():
     ensure_roles()
+    ensure_sign_in_security()
     ensure_interview_rounds()
     ensure_hrms_reminders_off()
     ensure_no_erpnext_email_footer()
