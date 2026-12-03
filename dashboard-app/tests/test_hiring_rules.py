@@ -424,5 +424,79 @@ class CalendarFileTest(unittest.TestCase):
         self.assertEqual(self.ics.escape("a;b,c\\"), "a\\;b\\,c\\\\")
 
 
+class EmailsAndSavedFiltersTest(unittest.TestCase):
+    """Checkpoint 6: standard emails, saved filters, talent-pool filter."""
+
+    @classmethod
+    def setUpClass(cls):
+        tree = ast.parse((PACKAGE_ROOT / "hiring" / "notify.py").read_text(encoding="utf-8"))
+        consts = {}
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                try:
+                    consts[node.targets[0].id] = ast.literal_eval(node.value)
+                except ValueError:
+                    pass
+        cls.notify = consts
+
+    def test_email_wording_only_uses_job_and_reference(self):
+        import string
+        for kind, (_label, subject, paragraphs) in self.notify["TEMPLATES"].items():
+            used = {f for text in (subject,) + paragraphs for _l, f, _s, _c in string.Formatter().parse(text) if f}
+            self.assertLessEqual(used, {"job", "ref"}, kind)
+            self.assertIn("{ref}", subject, kind)
+
+    def test_rejection_email_never_mentions_a_reason(self):
+        _label, _subject, paragraphs = self.notify["TEMPLATES"]["not_selected"]
+        text = " ".join(paragraphs).lower()
+        for reason in rules.REJECT_REASONS:
+            self.assertNotIn(reason.lower(), text)
+        self.assertNotIn("reason", text)
+
+    def test_stage_emails_match_the_agreed_tick_boxes(self):
+        self.assertEqual(self.notify["STAGE_EMAILS"],
+                         {"Shortlisted": "shortlisted", "Rejected": "not_selected", "Offer sent": "offer"})
+
+    def test_talent_pool_filter(self):
+        self.assertEqual(rules.parse_list_args({"talent": "yes"})["talent"], "yes")
+        self.assertEqual(rules.parse_list_args({})["talent"], "")
+        for bad in ("maybe", "1", "YES"):
+            with self.assertRaises(ValueError):
+                rules.parse_list_args({"talent": bad})
+
+    def test_saved_filter_keeps_only_real_choices(self):
+        parsed = rules.parse_list_args({"stage": "active", "ctet": "yes", "exp_min": "2", "sort": "applied",
+                                        "order": "desc", "page": "3"})
+        self.assertEqual(rules.saved_filter_values(parsed), {"ctet": "yes", "exp_min": "2"})
+        parsed = rules.parse_list_args({"stage": "Shortlisted", "sort": "name", "order": "desc", "talent": "no"})
+        self.assertEqual(rules.saved_filter_values(parsed),
+                         {"stage": "Shortlisted", "sort": "name", "order": "desc", "talent": "no"})
+        self.assertNotIn("page", rules.SAVED_FILTER_KEYS)
+
+    def test_saved_filter_names(self):
+        self.assertIsNone(rules.check_filter_label("TGT with CTET, 2+ years"))
+        self.assertIsNotNone(rules.check_filter_label(""))
+        self.assertIsNotNone(rules.check_filter_label("   "))
+        self.assertIsNotNone(rules.check_filter_label("x" * 61))
+        self.assertIsNone(rules.check_filter_label("x" * 60))
+        self.assertIsNotNone(rules.check_filter_label("Call 98765 43210"))
+        self.assertEqual(rules.MAX_SAVED_FILTERS, 20)
+
+    def test_saved_filter_doctype_has_no_desk_permissions(self):
+        doctype = json.loads((PACKAGE_ROOT / "recruitment_dashboard" / "doctype" / "hiring_saved_filter"
+                              / "hiring_saved_filter.json").read_text(encoding="utf-8"))
+        self.assertEqual(doctype["permissions"], [])
+        fields = {f["fieldname"]: f for f in doctype["fields"]}
+        self.assertEqual(fields["user"]["options"], "User")
+        self.assertEqual(fields["label"]["length"], 60)
+
+    def test_history_has_the_email_events(self):
+        event = json.loads((PACKAGE_ROOT / "recruitment_dashboard" / "doctype" / "hiring_event"
+                            / "hiring_event.json").read_text(encoding="utf-8"))
+        options = next(f["options"] for f in event["fields"] if f["fieldname"] == "event").split("\n")
+        for name in ("Email sent", "Email held", "Email withdrawn", "Applied again"):
+            self.assertIn(name, options)
+
+
 if __name__ == "__main__":
     unittest.main()

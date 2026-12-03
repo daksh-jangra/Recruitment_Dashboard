@@ -186,7 +186,7 @@ def _record(name, event, **fields):
 
 def _list_args():
     raw = {key: value for key, value in (frappe.local.form_dict or {}).items() if key != "cmd"}
-    unknown = set(raw) - {"stage", "q", "job", "ctet", "bed", "exp_min", "exp_max",
+    unknown = set(raw) - {"stage", "q", "job", "ctet", "bed", "talent", "exp_min", "exp_max",
                           "applied", "sort", "order", "page"}
     if unknown:
         frappe.throw("Unknown filter.", frappe.ValidationError)
@@ -440,6 +440,10 @@ def _interview(interview):
     return interviews.get(interview)
 
 
+def _yes(value):
+    return value in ("1", 1, True, "true")
+
+
 def _form(*keys):
     form = frappe.local.form_dict or {}
     return {k: form.get(k) for k in keys}
@@ -450,7 +454,7 @@ INTERVIEW_FORM = ("round", "mode", "date", "start", "end", "interviewers", "plac
 
 
 @frappe.whitelist(methods=["POST"])
-def move_stage(reference=None, target=None, expected=None, reason=None, details=None):
+def move_stage(reference=None, target=None, expected=None, reason=None, details=None, send_email=None):
     """Stage button (HR Admin, HR Manager). The server checks the move is allowed
     from the current stage, and refuses if someone else moved it meanwhile."""
     from recruitment_dashboard.hiring import stages
@@ -458,7 +462,8 @@ def move_stage(reference=None, target=None, expected=None, reason=None, details=
     require_screen("applicant")
     _require_any(rules.STAGE_ROLES)
     name = applicants.find_name(reference)
-    stage = stages.move(name, target, _roles(), expected=expected, reason=reason, details=details)
+    stage = stages.move(name, target, _roles(), expected=expected, reason=reason, details=details,
+                        send_email=_yes(send_email))
     return {"stage": stage}
 
 
@@ -540,13 +545,14 @@ def cancel_interview(interview=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def decide_interview(interview=None, decision=None, reason=None, details=None):
+def decide_interview(interview=None, decision=None, reason=None, details=None, send_email=None):
     """Select / Next round / Reject after an interview (HR Admin, HR Manager)."""
     from recruitment_dashboard.hiring import interviews
 
     require_screen("interviews")
     _require_any(rules.DECIDE_ROLES)
-    label = interviews.decide(_interview(interview), decision, _roles(), reason=reason, details=details)
+    label = interviews.decide(_interview(interview), decision, _roles(), reason=reason, details=details,
+                              send_email=_yes(send_email))
     return {"decision": label}
 
 
@@ -573,3 +579,78 @@ def give_feedback(interview=None, ratings=None, result=None, comments=None):
     _require_any(rules.PANEL_ROLES)
     interviews.give_feedback(_interview(interview), frappe.session.user, ratings, result, comments)
     return {"sent": True}
+
+
+# --- Saved filters (checkpoint 6) ---------------------------------------------
+# Personal to each person: every query is limited to the caller's own rows, so
+# nobody can see, use or delete someone else's saved filters.
+
+SAVED_FILTER = "Hiring Saved Filter"
+
+
+def _my_filters():
+    rows = frappe.get_all(SAVED_FILTER, filters={"user": frappe.session.user},
+                          fields=["name", "label", "filters"], order_by="label asc", ignore_permissions=True)
+    out = []
+    for row in rows:
+        try:
+            values = frappe.parse_json(row.filters) or {}
+        except Exception:
+            values = {}
+        out.append({"id": row.name, "label": row.label, "filters": values})
+    return out
+
+
+@frappe.whitelist(methods=["GET"])
+def list_saved_filters():
+    """The caller's own saved filters on the applications list."""
+    require_screen("applications")
+    return {"filters": _my_filters(), "limit": rules.MAX_SAVED_FILTERS}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_filter(label=None, filters=None):
+    """Save the current list filter under a name (max 20 per person).
+
+    The filter is checked with the same rules as the list itself, and saving
+    under an existing name of yours replaces it.
+    """
+    require_screen("applications")
+    problem = rules.check_filter_label(label)
+    if problem:
+        frappe.throw(problem, frappe.ValidationError)
+    label = label.strip()
+    try:
+        raw = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
+    except Exception:
+        raw = None
+    if not isinstance(raw, dict) or set(raw) - set(rules.SAVED_FILTER_KEYS):
+        frappe.throw("Invalid filter.", frappe.ValidationError)
+    try:
+        values = rules.saved_filter_values(rules.parse_list_args({k: str(v) for k, v in raw.items()}))
+    except ValueError:
+        frappe.throw("Invalid filter.", frappe.ValidationError)
+
+    user = frappe.session.user
+    existing = frappe.db.get_value(SAVED_FILTER, {"user": user, "label": label}, "name")
+    if existing:
+        frappe.db.set_value(SAVED_FILTER, existing, "filters", frappe.as_json(values, indent=None))
+    else:
+        # Lock the person's row so two quick saves cannot both pass the limit.
+        frappe.db.sql("select name from `tabUser` where name = %s for update", user)
+        if frappe.db.count(SAVED_FILTER, {"user": user}) >= rules.MAX_SAVED_FILTERS:
+            frappe.throw(f"You can keep up to {rules.MAX_SAVED_FILTERS} saved filters. "
+                         "Delete one first.", frappe.ValidationError)
+        frappe.get_doc({"doctype": SAVED_FILTER, "user": user, "label": label,
+                        "filters": frappe.as_json(values, indent=None)}).insert(ignore_permissions=True)
+    return {"filters": _my_filters()}
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_filter(id=None):  # noqa: A002 (name used by the screen)
+    """Delete one of the caller's own saved filters."""
+    require_screen("applications")
+    if not id or frappe.db.get_value(SAVED_FILTER, id, "user") != frappe.session.user:
+        raise frappe.DoesNotExistError("Saved filter not found.")
+    frappe.delete_doc(SAVED_FILTER, id, ignore_permissions=True, force=True)
+    return {"filters": _my_filters()}

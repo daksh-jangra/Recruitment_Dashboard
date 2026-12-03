@@ -294,6 +294,8 @@ NOTICE = ("Immediate", "15 days", "30 days", "60 days", "90 days")
 
 
 LOCAL_SENDER = "hiring@example.test"
+# Frappe shows the Email Account's name as the sender name (email_body.replace_sender_name).
+SENDER_NAME = "Sequoia HR"
 
 
 def ensure_local_email_account():
@@ -301,7 +303,7 @@ def ensure_local_email_account():
     "mailpit"). No password: Mailpit accepts anything and relays nothing, so
     no email leaves this computer. A real mailbox is set up only at go-live."""
     values = {
-        "email_account_name": "Sequoia HR (local)",
+        "email_account_name": SENDER_NAME,
         "email_id": LOCAL_SENDER,
         "enable_incoming": 0,
         "enable_outgoing": 1,
@@ -318,13 +320,16 @@ def ensure_local_email_account():
         "add_signature": 0,
     }
     name = frappe.db.get_value("Email Account", {"email_id": LOCAL_SENDER}, "name")
+    if name and name != SENDER_NAME:
+        # Named by email_account_name; renamed so applicants see "Sequoia HR".
+        name = frappe.rename_doc("Email Account", name, SENDER_NAME, force=True)
     doc = frappe.get_doc("Email Account", name) if name else frappe.new_doc("Email Account")
     doc.update(values)
     doc.save(ignore_permissions=True)
     # Only this account sends: no other account may be the default.
     for other in frappe.get_all("Email Account", filters={"name": ["!=", doc.name], "default_outgoing": 1}, pluck="name"):
         frappe.db.set_value("Email Account", other, "default_outgoing", 0)
-    say(f"email: outgoing to the local fake mailbox (Mailpit) as {LOCAL_SENDER}")
+    say(f"email: outgoing to the local fake mailbox (Mailpit) as {SENDER_NAME} <{LOCAL_SENDER}>")
 
 
 def ensure_interview_rounds():

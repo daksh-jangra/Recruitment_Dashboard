@@ -216,9 +216,10 @@
 
   // --- Applications list ------------------------------------------------------
 
-  var FILTER_KEYS = ["q", "job", "ctet", "bed", "exp_min", "exp_max", "applied"];
+  var FILTER_KEYS = ["q", "job", "ctet", "bed", "talent", "exp_min", "exp_max", "applied"];
   var FILTER_LABELS = {
-    q: "Search", job: "Job role", ctet: "CTET", bed: "B.Ed.", exp_min: "Experience from", exp_max: "Experience up to", applied: "Applied"
+    q: "Search", job: "Job role", ctet: "CTET", bed: "B.Ed.", talent: "Talent pool", exp_min: "Experience from",
+    exp_max: "Experience up to", applied: "Applied"
   };
   var APPLIED_LABELS = { today: "Today", week: "This week", "30days": "Last 30 days" };
 
@@ -297,7 +298,7 @@
         if (!state[k]) return;
         any = true;
         var value = k === "job" ? (jobTitles[state[k]] || state[k]) : k === "applied" ? APPLIED_LABELS[state[k]] :
-          (k === "ctet" || k === "bed") ? (state[k] === "yes" ? "Yes" : "No") : state[k];
+          (k === "ctet" || k === "bed" || k === "talent") ? (state[k] === "yes" ? "Yes" : "No") : state[k];
         var pill = cell("button", FILTER_LABELS[k] + ": " + value + " ×", "btn btn-sm");
         pill.type = "button";
         pill.setAttribute("aria-label", "Remove filter " + FILTER_LABELS[k]);
@@ -403,6 +404,91 @@
         el.addEventListener("change", handler);
       }
     });
+    // Saved filters: personal, checked again on the server.
+    var saved = [];
+    function renderSaved() {
+      var select = document.getElementById("saved");
+      select.textContent = "";
+      var first = cell("option", saved.length ? "Saved filters…" : "No saved filters yet");
+      first.value = "";
+      select.appendChild(first);
+      saved.forEach(function (f) {
+        var o = cell("option", f.label);
+        o.value = f.id;
+        select.appendChild(o);
+      });
+      var list = document.getElementById("saved-list");
+      list.textContent = "";
+      saved.forEach(function (f) {
+        var li = document.createElement("li");
+        li.appendChild(cell("span", f.label));
+        var del = cell("button", "Delete", "btn btn-sm btn-ghost");
+        del.type = "button";
+        del.style.color = "var(--accent-text)";
+        del.setAttribute("aria-label", "Delete saved filter " + f.label);
+        del.addEventListener("click", function () {
+          call("delete_filter", { id: f.id }, "POST").then(function (data) {
+            saved = data.filters;
+            renderSaved();
+          }).catch(function (err) {
+            document.getElementById("save-error").textContent = err.userMessage || "The filter could not be deleted.";
+          });
+        });
+        li.appendChild(del);
+        list.appendChild(li);
+      });
+      document.getElementById("saved-manage").hidden = saved.length === 0;
+    }
+    function currentFilter() {
+      var f = {};
+      if (state.stage !== "active") f.stage = state.stage;
+      FILTER_KEYS.forEach(function (k) { if (state[k]) f[k] = state[k]; });
+      if (state.sort !== "applied") f.sort = state.sort;
+      if (state.order) f.order = state.order;
+      return f;
+    }
+    function describe(f) {
+      var parts = ['stage "' + (f.stage === "all" ? "All" : f.stage || "All active") + '"'];
+      FILTER_KEYS.forEach(function (k) {
+        if (!f[k]) return;
+        var value = k === "job" ? (jobTitles[f[k]] || f[k]) : k === "applied" ? APPLIED_LABELS[f[k]] :
+          (k === "ctet" || k === "bed" || k === "talent") ? (f[k] === "yes" ? "Yes" : "No") : f[k];
+        parts.push(FILTER_LABELS[k] + ": " + value);
+      });
+      return "Saves: " + parts.join(", ") + ".";
+    }
+    call("list_saved_filters").then(function (data) { saved = data.filters; renderSaved(); }).catch(function () {});
+    document.getElementById("saved").addEventListener("change", function () {
+      var id = this.value;
+      var f = saved.filter(function (x) { return x.id === id; })[0];
+      if (!f) return;
+      state.stage = f.filters.stage || "active";
+      state.sort = f.filters.sort || "applied";
+      state.order = f.filters.order || "";
+      FILTER_KEYS.forEach(function (k) { state[k] = f.filters[k] || ""; document.getElementById(k).value = state[k]; });
+      state.page = "1";
+      this.value = "";
+      load();
+    });
+    document.getElementById("save-open").addEventListener("click", function () {
+      document.getElementById("save-summary").textContent = describe(currentFilter());
+      document.getElementById("save-error").textContent = "";
+      document.getElementById("fname").value = "";
+      setTimeout(function () { document.getElementById("fname").focus(); }, 50);
+    });
+    document.getElementById("save-confirm").addEventListener("click", function () {
+      var btn = this;
+      btn.disabled = true;
+      call("save_filter", { label: document.getElementById("fname").value, filters: JSON.stringify(currentFilter()) }, "POST")
+        .then(function (data) {
+          saved = data.filters;
+          renderSaved();
+          window.location.hash = "";
+        }).catch(function (err) {
+          document.getElementById("save-error").textContent = err.userMessage || "The filter could not be saved.";
+        }).then(function () { btn.disabled = false; });
+    });
+
     document.getElementById("clear-all").addEventListener("click", function () {
       FILTER_KEYS.forEach(function (k) { state[k] = ""; document.getElementById(k).value = ""; });
       state.page = "1";
@@ -487,6 +573,18 @@
         setA("candidate.position", d.candidate.position);
         document.querySelector('[data-a="category_text"]').textContent = d.candidate.category ? "· " + d.candidate.category : "";
         setA("talent_text", d.candidate.talent_pool_consent ? "Agreed to be kept on file for 12 months" : "Not agreed");
+        // Other applications from the same email address (checkpoint 6).
+        var also = d.also_applied || [];
+        var alsoDd = document.getElementById("also-dd");
+        alsoDd.textContent = "";
+        also.forEach(function (o, i) {
+          if (i) alsoDd.appendChild(document.createElement("br"));
+          var a = cell("a", (o.job_title || "-") + " (" + o.reference + ")");
+          a.href = "/hiring/applications/" + encodeURIComponent(o.reference);
+          alsoDd.appendChild(a);
+          alsoDd.appendChild(cell("span", " · " + o.stage, "muted small"));
+        });
+        alsoDd.hidden = document.getElementById("also-dt").hidden = also.length === 0;
       }
 
       if (d.qualifications) {
@@ -632,8 +730,17 @@
       return b;
     }
 
+    var EMAIL_TEXT = {
+      "Shortlisted": "Send the applicant the standard \"shortlisted\" email",
+      "Offer sent": "Send the applicant the standard \"offer\" email (no salary or details; HR follows up)"
+    };
+
     function openMove(target, title, textLine, button, noteLabel, noteRequired) {
       pendingMove = { target: target, noteRequired: noteRequired };
+      var canEmail = current && current.stage_options && (current.stage_options.email_moves || []).indexOf(target) >= 0;
+      document.getElementById("mv-email-field").hidden = !(canEmail && EMAIL_TEXT[target]);
+      document.getElementById("mv-email").checked = true;
+      document.getElementById("mv-email-text").textContent = EMAIL_TEXT[target] || "";
       document.getElementById("mv-title").textContent = title;
       document.getElementById("mv-text").textContent = textLine;
       document.getElementById("mv-confirm").textContent = button;
@@ -655,6 +762,7 @@
             document.getElementById("rej-title").textContent = "Reject " + name + "?";
             document.getElementById("rej-error").textContent = "";
             document.getElementById("rej-details").value = "";
+            document.getElementById("rej-email").checked = true;
             document.getElementById("rej-interviews").hidden = !(d.interviews || []).some(function (iv) { return iv.can_change; });
             window.location.hash = "reject";
           }));
@@ -746,7 +854,8 @@
       var note = document.getElementById("mv-note").value.trim();
       var errorBox = document.getElementById("mv-error");
       if (pendingMove.noteRequired && !note) { errorBox.textContent = "Please give a reason."; return; }
-      moveStage({ target: pendingMove.target, details: note }, errorBox, mvConfirm);
+      var withEmail = !document.getElementById("mv-email-field").hidden && document.getElementById("mv-email").checked;
+      moveStage({ target: pendingMove.target, details: note, send_email: withEmail ? "1" : "0" }, errorBox, mvConfirm);
     });
     var rejConfirm = document.getElementById("rej-confirm");
     if (rejConfirm) rejConfirm.addEventListener("click", function () {
@@ -755,7 +864,8 @@
       var errorBox = document.getElementById("rej-error");
       if (!reason) { errorBox.textContent = "Choose a reason."; return; }
       if (reason === "Other" && !details) { errorBox.textContent = "Please explain the reason."; return; }
-      moveStage({ target: "Rejected", reason: reason, details: details }, errorBox, rejConfirm);
+      moveStage({ target: "Rejected", reason: reason, details: details,
+                  send_email: document.getElementById("rej-email").checked ? "1" : "0" }, errorBox, rejConfirm);
     });
 
     function renderRecords(d, viewer) {
@@ -1049,6 +1159,7 @@
         document.getElementById("dr-error").textContent = "";
         document.getElementById("dr-details").value = "";
         document.getElementById("dr-reason").value = "Did not clear the interview";
+        document.getElementById("dr-email").checked = true;
         window.location.hash = "decide-reject";
       }));
       return span;
@@ -1206,8 +1317,9 @@
       }).catch(function () { document.getElementById("load-error").hidden = false; });
     }
 
-    function decide(row, decision, reason, details, errorBox) {
-      return call("decide_interview", { interview: row.interview, decision: decision, reason: reason || "", details: details || "" }, "POST").then(function () {
+    function decide(row, decision, reason, details, errorBox, sendEmail) {
+      return call("decide_interview", { interview: row.interview, decision: decision, reason: reason || "", details: details || "",
+                                        send_email: sendEmail ? "1" : "0" }, "POST").then(function () {
         if (decision === "next") {
           flash("Next round for " + row.applicant_name + ": choose the round and time.");
           return load().then(function () { openSchedule(null, row.reference); });
@@ -1353,7 +1465,7 @@
         if (reason === "Other" && !details) { el("dr-error").textContent = "Please explain the reason."; return; }
         var button = el("dr-confirm");
         button.disabled = true;
-        decide(target, "reject", reason, details, el("dr-error")).then(function () { button.disabled = false; });
+        decide(target, "reject", reason, details, el("dr-error"), el("dr-email").checked).then(function () { button.disabled = false; });
       });
     }
 

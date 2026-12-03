@@ -170,6 +170,62 @@ def _check_job_opening(job_id):
         raise UnprocessableError("job_opening_closed")
 
 
+# A rejected applicant may apply again for the same post after this long
+# (decision 2026-12-03, checkpoint 6).
+REAPPLY_AFTER_MONTHS = 6
+
+
+def _earlier_application(payload):
+    """An earlier application from this email for this post that blocks a new
+    one: any, unless it was rejected REAPPLY_AFTER_MONTHS or more ago.
+
+    The Job Opening row is locked first, so two applications for the same post
+    arriving at the same moment are checked one after the other.
+    Reads straight from the database: the ingest user has no read right.
+    """
+    from frappe.utils import add_months, get_datetime, now_datetime
+
+    job_id = payload["job"]["id"]
+    frappe.db.sql("select name from `tabJob Opening` where name = %(job)s for update", {"job": job_id})
+    rows = frappe.db.sql(
+        """select name, reference_number, coalesce(nullif(hr_stage, ''), 'New') as stage,
+                  coalesce(hr_stage_since, received_at, creation) as since
+           from `tabJob Applicant`
+           where job_title = %(job)s and lower(email_id) = lower(%(email)s)
+             and left(reference_number, 4) = 'SQF-'
+           order by creation""",
+        {"job": job_id, "email": payload["email"].strip()},
+        as_dict=True,
+    )
+    cutoff = add_months(now_datetime(), -REAPPLY_AFTER_MONTHS)
+    for row in rows:
+        if not (row.stage == "Rejected" and get_datetime(row.since) <= cutoff):
+            return row
+    return None
+
+
+def _applied_again(earlier, payload):
+    """Keep the first application: note the attempt in its history and email the
+    applicant their earlier reference (once per submission, even if resent)."""
+    from frappe.utils import now_datetime
+
+    from recruitment_dashboard.hiring import notify
+
+    marker = "submission " + payload["submission_uuid"]
+    if frappe.db.exists("Hiring Event", {"applicant": earlier.name, "event": "Applied again", "reason": marker}):
+        return
+    frappe.get_doc({
+        "doctype": "Hiring Event",
+        "applicant": earlier.name,
+        "event": "Applied again",
+        "detail": f"New application on {now_datetime().strftime('%d %b %Y')} for the same post (not kept)",
+        # Not shown on screen; lets a resent copy of the same submission be recognised.
+        "reason": marker,
+        "user": frappe.session.user,
+    }).insert(ignore_permissions=True)
+    notify.send(earlier.name, "already_applied")
+
+
 def _local_datetime(utc_datetime):
     from frappe.utils.data import convert_utc_to_system_timezone
 
@@ -325,6 +381,15 @@ def _ingest(request):
         raise PayloadError("invalid:email")
     _check_job_opening(payload["job"]["id"])
 
+    # One application per person per post (checkpoint 6). The second one is not
+    # stored; the reply is "duplicate" with the reference the form gave, so the
+    # website treats it as delivered and keeps no copy (no plugin change).
+    earlier = _earlier_application(payload)
+    if earlier:
+        _applied_again(earlier, payload)
+        return {"submission_uuid": payload["submission_uuid"], "reference": payload["reference"],
+                "status": "duplicate"}
+
     written = []
 
     def rollback():
@@ -339,6 +404,11 @@ def _ingest(request):
         from recruitment_dashboard.hiring.documents import queue_applicant
 
         queue_applicant(applicant.name)
+        # "Application received" (checkpoint 6): queued in this transaction, so
+        # it is dropped with everything else if saving fails.
+        from recruitment_dashboard.hiring import notify
+
+        notify.send(applicant.name, "received")
         return {"submission_uuid": payload["submission_uuid"], "reference": applicant.name}
 
     try:

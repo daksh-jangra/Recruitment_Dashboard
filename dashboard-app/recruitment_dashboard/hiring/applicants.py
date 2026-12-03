@@ -12,6 +12,8 @@ shown on the HR screen.
 
 from datetime import timedelta
 
+import os
+
 import frappe
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime
 
@@ -91,7 +93,7 @@ def _where(args, with_stage=True):
     if args["job"]:
         conditions.append("ja.job_title = %(job)s")
         values["job"] = args["job"]
-    for key, sql in (("ctet", CTET_SQL), ("bed", BED_SQL)):
+    for key, sql in (("ctet", CTET_SQL), ("bed", BED_SQL), ("talent", "coalesce(ja.talent_pool_consent, 0) = 1")):
         if args[key] == "yes":
             conditions.append(sql)
         elif args[key] == "no":
@@ -204,8 +206,27 @@ def _full_names(users):
     if not users:
         return {}
     names = dict(frappe.get_all("User", filters={"name": ["in", users]}, fields=["name", "full_name"], as_list=True))
-    names.update({u: "System" for u in users if u in ("Administrator", "Guest")})
+    # The website's delivery account (ingest) acts for the system, not a person.
+    system = {"Administrator", "Guest", os.environ.get("RECRUITMENT_INGEST_USER") or "Administrator"}
+    names.update({u: "System" for u in users if u in system})
     return {u: names.get(u) or "Former user" for u in users}
+
+
+def other_applications(name, email):
+    """Other applications from the same email address (any post), newest first."""
+    if not email:
+        return []
+    rows = frappe.db.sql(
+        f"""select ja.reference_number, ja.job_title, jo.job_title as title, ja.designation, {STAGE_SQL} as stage,
+                   {APPLIED_SQL} as applied
+            {JOINS}
+            where {FROM_FORM} and lower(ja.email_id) = lower(%(email)s) and ja.name != %(name)s
+            order by applied desc limit 20""",
+        {"email": email, "name": name},
+        as_dict=True,
+    )
+    return [{"reference": r.reference_number, "job_title": r.title or r.designation or r.job_title,
+             "stage": r.stage, "applied_at": _iso(r.applied)} for r in rows]
 
 
 def applicant_view(name, roles):
@@ -263,6 +284,7 @@ def applicant_view(name, roles):
         "sections": sorted(sections),
     }
     if "candidate" in sections:
+        view["also_applied"] = other_applications(name, doc.email_id)
         view["candidate"] = {
             "applicant_name": doc.applicant_name,
             "email": doc.email_id,
