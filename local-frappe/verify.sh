@@ -50,6 +50,8 @@ out.append("internal_is_isolated=" + str(n["internal"].get("internal") is True))
 out.append("integration_members=" + ",".join(sorted(k for k, v in s.items() if "integration" in v.get("networks", {}))))
 out.append("no_platform_forced=" + str(not any("platform" in v for v in s.values())))
 out.append("db_redis_pinned=" + str(all("@sha256:" in s[x]["image"] for x in ["db", "redis-cache", "redis-queue"])))
+out.append("clamav_pinned=" + str("@sha256:" in s["clamav"]["image"]))
+out.append("clamav_networks=" + ",".join(sorted(s["clamav"].get("networks", {}))))
 print("\n".join(out))
 ')"
 sv() { printf '%s\n' "$static" | sed -n "s/^$1=//p"; }
@@ -62,9 +64,11 @@ check "isolated network has no outside access (internal: true)" "$(sv internal_i
 check "only the frontend joins the shared integration network" "$(sv integration_members)" "frontend"
 check "no forced CPU platform (native on Apple Silicon)" "$(sv no_platform_forced)" "True"
 check "MariaDB and Redis images pinned by digest" "$(sv db_redis_pinned)" "True"
+check "ClamAV image pinned by digest" "$(sv clamav_pinned)" "True"
+check "ClamAV only on the isolated network plus its update network" "$(sv clamav_networks)" "internal,updates"
 
 # --- Running stack ------------------------------------------------------------
-for svc in db redis-cache redis-queue backend frontend; do
+for svc in db redis-cache redis-queue backend frontend clamav; do
   state="$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q "$svc")" 2>/dev/null)"
   check "$svc is healthy" "$state" "healthy"
 done
@@ -126,6 +130,10 @@ check "libmagic detects file content (fake PDF header)" "$mime" "application/pdf
 want_body="$(grep -E '^CLIENT_MAX_BODY_SIZE=' .env | cut -d= -f2-)"
 got_body="$(dc exec -T frontend sh -c 'grep -rhoE "client_max_body_size [^;]+" /etc/nginx/conf.d | head -n1' | sed 's/client_max_body_size //')"
 check "nginx request-size limit matches .env" "$got_body" "$want_body"
+
+# --- Virus scanner (phase 3, checkpoint 4) --------------------------------------
+clam="$(in_backend env/bin/python -c 'from recruitment_dashboard.hiring import scanner; print(scanner.version().split("/")[0])' 2>/dev/null)"
+check "backend reaches the virus scanner" "$clam" "ClamAV 1.5.5"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

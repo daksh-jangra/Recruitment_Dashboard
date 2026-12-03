@@ -233,5 +233,81 @@ class HooksAndFilesTests(unittest.TestCase):
         self.assertEqual(stage["fieldtype"], "Select")
 
 
+class DocumentRulesTest(unittest.TestCase):
+    """Checkpoint 4: documents, records and the scanner client."""
+
+    def test_documents_route(self):
+        ref = "SQF-261202-AB12CD"
+        self.assertEqual(rules.screen_for_path(f"/hiring/applications/{ref}/documents"), "documents")
+        self.assertEqual(rules.reference_from_path(f"/hiring/applications/{ref}/documents"), ref)
+        self.assertEqual(rules.reference_from_path(f"/hiring/applications/{ref}"), ref)
+        for bad in (f"/hiring/applications/{ref}/other", f"/hiring/applications/{ref}/documents/x",
+                    "/hiring/applications/sqf-261202-ab12cd/documents", "/hiring/applications/x/documents"):
+            self.assertIsNone(rules.screen_for_path(bad), bad)
+            self.assertIsNone(rules.reference_from_path(bad), bad)
+        self.assertEqual(rules.MENU_PARENT["documents"], "applications")
+
+    def test_access_table(self):
+        self.assertEqual(rules.DOCUMENT_ROLES, {rules.ADMIN, rules.MANAGER})
+        self.assertEqual(rules.RECORD_ROLES, {rules.ADMIN, rules.MANAGER, rules.AUDITOR})
+        self.assertEqual(rules.REGENERATE_ROLES, {rules.ADMIN})
+        self.assertNotIn(rules.INTERVIEWER, rules.SCREEN_ACCESS["documents"])
+        self.assertFalse(rules.can_open_document([rules.AUDITOR], "cv"))
+        self.assertTrue(rules.can_open_document([rules.MANAGER], "cv"))
+        self.assertFalse(rules.can_open_document([rules.MANAGER], "../x"))
+
+    def test_slots_and_types(self):
+        self.assertEqual(rules.slot_for_key("cv"), ("resume_attachment", "CV / résumé"))
+        for bad in (None, "", "CV", "../cv", 5, "resume_attachment"):
+            self.assertIsNone(rules.slot_for_key(bad))
+        self.assertEqual(rules.file_type("/private/files/a.PDF"), "pdf")
+        for bad in (None, "", "/private/files/a", "/private/files/a.html", "/private/files/a.svg", "/private/files/a.pdf.exe"):
+            self.assertIsNone(rules.file_type(bad), bad)
+        self.assertEqual(set(rules.VIEWABLE_TYPES), {"pdf", "jpg", "jpeg", "png"})
+
+    def test_download_name_never_uses_the_applicants_file_name(self):
+        name = rules.download_name("SQF-261202-AB12CD", "cv", "/private/files/My CV (Asha).pdf")
+        self.assertEqual(name, "SQF-261202-AB12CD-cv.pdf")
+
+    def test_mask_phone(self):
+        self.assertEqual(rules.mask_phone("+91 90000 00025"), "+91 ••••• •••25")
+        self.assertEqual(rules.mask_phone(""), "••••")
+
+    def test_scanner_replies(self):
+        from recruitment_dashboard.hiring import scanner
+
+        self.assertEqual(scanner.parse_reply("stream: OK"), ("clean", None))
+        self.assertEqual(scanner.parse_reply("stream: Win.Test.EICAR_HDB-1 FOUND"), ("infected", "Win.Test.EICAR_HDB-1"))
+        for bad in ("", "stream: ERROR", "INSTREAM size limit exceeded. ERROR", "OK", "stream: OKAY"):
+            with self.assertRaises(scanner.ScannerUnavailable):
+                scanner.parse_reply(bad)
+
+    def test_scanner_needs_an_address(self):
+        import os
+
+        from recruitment_dashboard.hiring import scanner
+
+        old = os.environ.pop("RECRUITMENT_CLAMAV_ADDRESS", None)
+        try:
+            with self.assertRaises(scanner.ScannerUnavailable):
+                scanner.address()
+            os.environ["RECRUITMENT_CLAMAV_ADDRESS"] = "clamav:3310"
+            self.assertEqual(scanner.address(), ("clamav", 3310))
+        finally:
+            os.environ.pop("RECRUITMENT_CLAMAV_ADDRESS", None)
+            if old is not None:
+                os.environ["RECRUITMENT_CLAMAV_ADDRESS"] = old
+
+    def test_record_template_escapes_every_value(self):
+        import re
+
+        html = (PACKAGE_ROOT / "templates" / "hiring" / "record.html").read_text(encoding="utf-8")
+        for expr in re.findall(r"{{(.*?)}}", html):
+            if expr.strip().startswith('"'):
+                continue  # fixed text chosen by the template
+            self.assertIn("| e", expr, expr)
+        self.assertNotIn("salary", html.replace("salary is left out", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@
     "from_stage",
     "to_stage",
     "reason",
+    "detail",
     "user",
     "ip_address"
   ],
@@ -32,7 +33,7 @@
       "fieldname": "event",
       "fieldtype": "Select",
       "label": "Event",
-      "options": "Stage changed\nNote added\nPersonal details revealed",
+      "options": "Stage changed\nNote added\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan",
       "reqd": 1,
       "in_list_view": 1
     },
@@ -50,6 +51,12 @@
       "fieldname": "reason",
       "fieldtype": "Small Text",
       "label": "Reason"
+    },
+    {
+      "fieldname": "detail",
+      "fieldtype": "Data",
+      "label": "Detail",
+      "description": "Slot or record version. Never a file name or personal detail."
     },
     {
       "fieldname": "user",

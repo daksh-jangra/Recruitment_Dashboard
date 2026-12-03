@@ -45,9 +45,12 @@ SCREEN_ACCESS = {
     "audit": {ADMIN, MANAGER, AUDITOR},
     # One application: /hiring/applications/<SQF reference> (not a menu item).
     "applicant": {ADMIN, MANAGER, AUDITOR},
+    # Its documents and records: /hiring/applications/<reference>/documents.
+    # The Auditor sees only the application record there (get_documents).
+    "documents": {ADMIN, MANAGER, AUDITOR},
 }
 # Menu item to highlight on screens that are not menu items.
-MENU_PARENT = {"applicant": "applications"}
+MENU_PARENT = {"applicant": "applications", "documents": "applications"}
 
 # Menu per role, in order (approved mockups and plan section 1).
 MENUS = {
@@ -140,16 +143,20 @@ def screen_for_path(path):
         if path == address:
             return key
     prefix = SCREENS["applications"][0] + "/"
-    if path.startswith(prefix) and is_reference(path[len(prefix):]):
-        return "applicant"
+    if path.startswith(prefix):
+        rest = path[len(prefix):].split("/")
+        if len(rest) == 1 and is_reference(rest[0]):
+            return "applicant"
+        if len(rest) == 2 and is_reference(rest[0]) and rest[1] == "documents":
+            return "documents"
     return None
 
 
 def reference_from_path(path):
-    """The SQF reference in /hiring/applications/<reference>, or None."""
-    if screen_for_path(path) != "applicant":
+    """The SQF reference in /hiring/applications/<reference>[/documents], or None."""
+    if screen_for_path(path) not in ("applicant", "documents"):
         return None
-    return path.rstrip("/").rsplit("/", 1)[1]
+    return path.rstrip("/")[len(SCREENS["applications"][0]) + 1:].split("/")[0]
 
 
 def is_allowed_method(name):
@@ -306,3 +313,70 @@ def parse_list_args(args):
         "exp_min": years["exp_min"], "exp_max": years["exp_max"], "applied": applied,
         "sort": sort, "order": order, "page": int(page),
     }
+
+
+# --- Documents and application records (checkpoint 4) -----------------------
+
+# Uploaded documents: HR Admin and Manager (Auditor: no documents, decision 3;
+# Interviewer: own candidates' CV and certificates, checkpoint 5).
+DOCUMENT_ROLES = frozenset({ADMIN, MANAGER})
+# The masked application record PDF: also the Auditor (role matrix).
+RECORD_ROLES = frozenset({ADMIN, MANAGER, AUDITOR})
+REGENERATE_ROLES = frozenset({ADMIN})
+
+# Job Applicant attach field -> (URL slug, label), in display order.
+DOCUMENT_SLOTS = (
+    ("resume_attachment", "cv", "CV / résumé"),
+    ("applicant_photo", "photo", "Photograph"),
+    ("doc_marksheet_1", "marksheet-1", "Mark sheets"),
+    ("doc_marksheet_2", "marksheet-2", "Mark sheets (file 2)"),
+    ("doc_degree_1", "degree-1", "Degree certificate"),
+    ("doc_degree_2", "degree-2", "Degree certificate (file 2)"),
+    ("doc_bedctet_1", "bedctet-1", "B.Ed. / CTET certificate"),
+    ("doc_bedctet_2", "bedctet-2", "B.Ed. / CTET certificate (file 2)"),
+    ("doc_experience_1", "experience-1", "Experience letter"),
+    ("doc_experience_2", "experience-2", "Experience letter (file 2)"),
+    ("declaration_signature", "signature", "Signature"),
+)
+SLOT_BY_KEY = {key: (field, label) for field, key, label in DOCUMENT_SLOTS}
+SLOT_BY_FIELD = {field: (key, label) for field, key, label in DOCUMENT_SLOTS}
+
+# Only these types are ever shown in the browser; anything else is refused.
+VIEWABLE_TYPES = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
+
+# Scan states (Hiring Document.status).
+SCAN_PENDING, SCAN_CLEAN, SCAN_QUARANTINED = "Pending", "Clean", "Quarantined"
+
+# Views and downloads per person per window (documents and records together).
+DOCUMENT_LIMIT = 100
+DOCUMENT_WINDOW_SECONDS = 10 * 60
+
+RECORD_TEMPLATE_VERSION = "record-v1"
+
+
+def slot_for_key(key):
+    """(field, label) for a URL slot key, or None."""
+    return SLOT_BY_KEY.get(key) if isinstance(key, str) else None
+
+
+def file_type(file_url):
+    """Lower-case extension of a stored file, if it is a type we show."""
+    if not isinstance(file_url, str) or "." not in file_url:
+        return None
+    ext = file_url.rsplit(".", 1)[1].lower()
+    return ext if ext in VIEWABLE_TYPES else None
+
+
+def download_name(reference, slot_key, file_url):
+    """Download name from the reference and slot, never the applicant's own file name."""
+    return f"{reference}-{slot_key}.{file_type(file_url) or 'bin'}"
+
+
+def mask_phone(value):
+    """+91 ••••• •••25: last two digits only."""
+    digits = [c for c in str(value or "") if c.isdigit()]
+    return ("+91 ••••• •••" + "".join(digits[-2:])) if len(digits) >= 2 else "••••"
+
+
+def can_open_document(roles, slot_key):
+    return has_any(roles, DOCUMENT_ROLES) and slot_key in SLOT_BY_KEY

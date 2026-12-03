@@ -61,21 +61,6 @@ LEVEL_ORDER = tuple(LEVEL_LABELS)
 # Form category keys -> labels on the careers site.
 CATEGORY_LABELS = {"academic": "Academics", "sports": "Sports", "operations": "Operations", "technology": "Technology"}
 
-# (Job Applicant field, label shown on screen), in display order.
-DOCUMENT_SLOTS = (
-    ("resume_attachment", "CV / résumé"),
-    ("applicant_photo", "Photograph"),
-    ("doc_marksheet_1", "Mark sheets"),
-    ("doc_marksheet_2", "Mark sheets (file 2)"),
-    ("doc_degree_1", "Degree certificate"),
-    ("doc_degree_2", "Degree certificate (file 2)"),
-    ("doc_bedctet_1", "B.Ed. / CTET certificate"),
-    ("doc_bedctet_2", "B.Ed. / CTET certificate (file 2)"),
-    ("doc_experience_1", "Experience letter"),
-    ("doc_experience_2", "Experience letter (file 2)"),
-)
-
-
 def _like(text):
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
@@ -223,33 +208,6 @@ def _full_names(users):
     return {u: names.get(u) or "Former user" for u in users}
 
 
-def _documents(doc):
-    urls = [doc.get(field) for field, _label in DOCUMENT_SLOTS if doc.get(field)]
-    sizes = {}
-    if urls:
-        for url, size in frappe.get_all(
-            "File", filters={"file_url": ["in", urls]}, fields=["file_url", "file_size"], as_list=True
-        ):
-            sizes[url] = cint(size)
-    first_slot = {}
-    slots = []
-    for field, label in DOCUMENT_SLOTS:
-        url = doc.get(field)
-        if not url:
-            continue
-        kind = url.rsplit(".", 1)[-1].upper() if "." in url else ""
-        slots.append({
-            "slot": field,
-            "label": label,
-            "type": kind if kind in ("PDF", "JPG", "JPEG", "PNG") else "FILE",
-            "size": sizes.get(url),
-            # Frappe stores identical files once, so two slots can share a file.
-            "same_as": first_slot.get(url),
-        })
-        first_slot.setdefault(url, label)
-    return slots
-
-
 def applicant_view(name, roles):
     """The applicant page for these roles: only the sections they may see."""
     sections = rules.applicant_sections(roles)
@@ -268,7 +226,7 @@ def applicant_view(name, roles):
     events = frappe.get_all(
         "Hiring Event",
         filters={"applicant": name},
-        fields=["event", "from_stage", "to_stage", "user", "creation"],
+        fields=["event", "from_stage", "to_stage", "detail", "user", "creation"],
         order_by="creation desc",
         limit=200,
     ) if "history" in sections else []
@@ -347,7 +305,18 @@ def applicant_view(name, roles):
             "notice_period": doc.get("notice_period") or None,
         }
     if "documents" in sections:
-        view["documents"] = _documents(doc)
+        from recruitment_dashboard.hiring import documents
+
+        rows = documents.document_rows(name)
+        can_documents = rules.has_any(roles, rules.DOCUMENT_ROLES)
+        for row in rows:
+            # The Auditor sees which documents exist, never their content.
+            row["can_open"] = bool(row["can_open"] and can_documents)
+        view["documents"] = rows
+        view["can_open_documents"] = can_documents
+        if rules.has_any(roles, rules.RECORD_ROLES):
+            view["records"] = documents.record_rows(name)
+            view["can_regenerate"] = rules.has_any(roles, rules.REGENERATE_ROLES)
     if "declaration" in sections:
         view["declaration"] = {
             "version": doc.get("declaration_text_version"),
@@ -355,6 +324,8 @@ def applicant_view(name, roles):
             "accepted": bool(doc.get("declaration_accepted")),
             "typed_name": doc.get("declaration_typed_name"),
             "signature_provided": bool(doc.get("declaration_signature")),
+            "signature_status": next((r["status"] for r in view.get("documents") or [] if r["slot"] == "signature"), None),
+            "signature_can_open": next((r["can_open"] for r in view.get("documents") or [] if r["slot"] == "signature"), False),
             "submitted_at": _iso(doc.get("submitted_at")),
         }
     if "notes" in sections:
@@ -364,7 +335,7 @@ def applicant_view(name, roles):
     if "history" in sections:
         history = [
             {"event": e.event, "from_stage": e.from_stage, "to_stage": e.to_stage,
-             "by": who.get(e.user), "at": _iso(e.creation)}
+             "detail": e.detail, "by": who.get(e.user), "at": _iso(e.creation)}
             for e in events
         ]
         history.append({"event": "Received", "from_stage": None, "to_stage": None,

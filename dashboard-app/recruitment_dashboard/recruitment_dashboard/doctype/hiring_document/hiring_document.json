@@ -1,0 +1,34 @@
+{
+  "doctype": "DocType",
+  "name": "Hiring Document",
+  "module": "Recruitment Dashboard",
+  "description": "Virus-scan state of one uploaded document (one row per applicant and slot). Written only by recruitment_dashboard.hiring.documents; no role has direct permissions. Holds no file names or personal details.",
+  "autoname": "hash",
+  "track_changes": 0,
+  "field_order": [
+    "applicant",
+    "field",
+    "file_url",
+    "status",
+    "finding",
+    "engine",
+    "scanned_at",
+    "attempts",
+    "metadata_removed"
+  ],
+  "fields": [
+    {"fieldname": "applicant", "fieldtype": "Link", "label": "Applicant", "options": "Job Applicant", "reqd": 1, "search_index": 1, "in_list_view": 1},
+    {"fieldname": "field", "fieldtype": "Data", "label": "Slot Field", "reqd": 1, "in_list_view": 1},
+    {"fieldname": "file_url", "fieldtype": "Data", "label": "File URL", "search_index": 1},
+    {"fieldname": "status", "fieldtype": "Select", "label": "Status", "options": "Pending\nClean\nQuarantined", "default": "Pending", "reqd": 1, "in_list_view": 1},
+    {"fieldname": "finding", "fieldtype": "Data", "label": "Virus Scan Finding"},
+    {"fieldname": "engine", "fieldtype": "Data", "label": "Scanner Version"},
+    {"fieldname": "scanned_at", "fieldtype": "Datetime", "label": "Scanned At"},
+    {"fieldname": "attempts", "fieldtype": "Int", "label": "Attempts", "default": "0"},
+    {"fieldname": "metadata_removed", "fieldtype": "Check", "label": "Image Metadata Removed"}
+  ],
+  "permissions": [],
+  "actions": [],
+  "links": [],
+  "states": []
+}

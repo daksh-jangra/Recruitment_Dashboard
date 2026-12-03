@@ -19,6 +19,7 @@
 #   HRMS        v15.64.10   (apps.json)
 #   MariaDB     11.8.10     (by digest)
 #   Redis       8.6.8       (by digest)
+#   ClamAV      1.5.5       (by digest; virus scanning, phase 3 checkpoint 4)
 name: sqf-local-frappe
 
 x-app-image: &app_image
@@ -36,6 +37,8 @@ x-after-configurator: &after_configurator
 # every process; the HMAC secret only by the app server (backend).
 x-ingest-user: &ingest_user
   RECRUITMENT_INGEST_USER: ${RECRUITMENT_INGEST_USER:?set in .env}
+  # Virus scanner (clamd) on the internal network; see the clamav service.
+  RECRUITMENT_CLAMAV_ADDRESS: clamav:3310
 
 x-backend-defaults: &backend_defaults
   <<: [*app_image, *after_configurator]
@@ -186,6 +189,24 @@ services:
     <<: *backend_defaults
     command: ["bench", "schedule"]
 
+  # Virus scanner for uploaded documents (official image, pinned by digest).
+  # clamd listens on 3310 on the internal network only (no published port).
+  # freshclam inside the same container updates the virus database daily; it
+  # is the only service with outbound internet access (the "updates" network).
+  # The image ships with a recent database, so scanning works offline too.
+  clamav:
+    image: clamav/clamav:1.5.5-debian13-slim@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf
+    restart: unless-stopped
+    networks: [internal, updates]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      start_period: 300s
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
   db:
     image: mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
     restart: unless-stopped
@@ -240,6 +261,8 @@ networks:
   # Only the frontend is attached here.
   integration:
     name: sqf-integration
+  # Outbound internet for the virus database updates only (clamav).
+  updates:
 
 secrets:
   apps_json:
@@ -250,3 +273,4 @@ volumes:
   logs:
   db_data:
   redis_queue_data:
+  clamav_db:

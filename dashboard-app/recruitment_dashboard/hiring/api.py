@@ -10,6 +10,7 @@ are returned only by reveal_personal, which records every call. Lists and
 Home never contain them or applicant emails.
 """
 
+import hashlib
 import re
 from datetime import timedelta
 
@@ -172,6 +173,7 @@ def _require_any(allowed):
 
 
 def _record(name, event, **fields):
+    fields = {k: v for k, v in fields.items() if v is not None}
     frappe.get_doc({
         "doctype": "Hiring Event",
         "applicant": name,
@@ -276,3 +278,136 @@ def add_note(reference=None, note=None):
     frappe.get_doc({"doctype": "Hiring Note", "applicant": name, "note": text}).insert(ignore_permissions=True)
     _record(name, "Note added")
     return {"ok": True}
+
+
+# --- Documents and application records (checkpoint 4) ------------------------
+
+FILE_METHODS = ("recruitment_dashboard.hiring.api.open_document", "recruitment_dashboard.hiring.api.open_record")
+
+
+def _check_document_limit():
+    key = frappe.cache.make_key(f"hiring:docs:{frappe.session.user}")
+    frappe.cache.set(key, 0, ex=rules.DOCUMENT_WINDOW_SECONDS, nx=True)
+    if frappe.cache.incrby(key, 1) > rules.DOCUMENT_LIMIT:
+        frappe.throw("Too many documents opened. Please wait a few minutes.", frappe.RateLimitExceededError)
+
+
+def _send_file(content, filename, mime, download):
+    """Reply with the file itself (Frappe's "download" response type)."""
+    frappe.local.response.filename = filename
+    frappe.local.response.filecontent = content
+    frappe.local.response.type = "download"
+    frappe.local.response.content_type = mime
+    frappe.local.response.display_content_as = "attachment" if download else "inline"
+
+
+@frappe.whitelist(methods=["GET"])
+def get_documents(reference=None):
+    """Document viewer data: slots with scan state (HR Admin, Manager) and record versions."""
+    from recruitment_dashboard.hiring import documents
+
+    require_screen("documents")
+    roles = _roles()
+    name = applicants.find_name(reference)
+    can_documents = rules.has_any(roles, rules.DOCUMENT_ROLES)
+    return {
+        "reference": reference,
+        "applicant_name": frappe.db.get_value(applicants.DOCTYPE, name, "applicant_name"),
+        # The Auditor gets no uploaded documents at all, only the masked record.
+        "documents": documents.document_rows(name) if can_documents else None,
+        "records": documents.record_rows(name) if rules.has_any(roles, rules.RECORD_ROLES) else [],
+        "can_regenerate": rules.has_any(roles, rules.REGENERATE_ROLES),
+    }
+
+
+@frappe.whitelist(methods=["GET"])
+def open_document(reference=None, slot=None, download=None):
+    """Send one scanned-clean document (HR Admin, Manager). Every view and download
+    is recorded. Unscanned and quarantined files are refused.
+
+    GET so the browser can show it in the page; the sign-in cookie is SameSite=Lax,
+    so other websites cannot load it in the background with the user's session."""
+    from recruitment_dashboard.hiring import documents
+
+    require_screen("applications")
+    _require_any(rules.DOCUMENT_ROLES)
+    name = applicants.find_name(reference)
+    found = rules.slot_for_key(slot)
+    if not found:
+        raise frappe.DoesNotExistError("Document not found.")
+    field, label = found
+    file_url = frappe.db.get_value(applicants.DOCTYPE, name, field)
+    ext = rules.file_type(file_url)
+    state = frappe.db.get_value("Hiring Document", {"applicant": name, "field": field}, ["status", "file_url"], as_dict=True)
+    if not file_url or not ext:
+        raise frappe.DoesNotExistError("Document not found.")
+    if not state or state.file_url != file_url or state.status != rules.SCAN_CLEAN:
+        frappe.throw("This document has not passed the virus scan and cannot be opened.", frappe.PermissionError)
+    _check_document_limit()
+    content = documents.read_file(file_url)
+    if content is None:
+        raise frappe.DoesNotExistError("Document not found.")
+    is_download = download in ("1", 1, True, "true")
+    _record(name, "Document downloaded" if is_download else "Document opened", detail=label)
+    frappe.db.commit()  # the record of the view is kept even though the reply is a file
+    _send_file(content, rules.download_name(reference, slot, file_url), rules.VIEWABLE_TYPES[ext], is_download)
+
+
+@frappe.whitelist(methods=["GET"])
+def open_record(reference=None, version=None, download=None):
+    """Send one version of the application record PDF (HR Admin, Manager, Auditor). Recorded."""
+    from recruitment_dashboard.hiring import documents
+
+    require_screen("applications")
+    _require_any(rules.RECORD_ROLES)
+    name = applicants.find_name(reference)
+    if not (isinstance(version, str) and version.isdigit()):
+        raise frappe.DoesNotExistError("Record not found.")
+    record = frappe.db.get_value("Application Record", {"applicant": name, "version": int(version)},
+                                 ["file_url", "sha256"], as_dict=True)
+    if not record:
+        raise frappe.DoesNotExistError("Record not found.")
+    _check_document_limit()
+    content = documents.read_file(record.file_url)
+    if content is None or hashlib.sha256(content).hexdigest() != record.sha256:
+        # Never serve a record that no longer matches its fingerprint.
+        frappe.throw("This record could not be verified.", frappe.ValidationError)
+    is_download = download in ("1", 1, True, "true")
+    _record(name, "Application record opened", detail=f"version {int(version)}")
+    frappe.db.commit()
+    _send_file(content, f"{reference}-record-v{int(version)}.pdf", "application/pdf", is_download)
+
+
+@frappe.whitelist(methods=["POST"])
+def regenerate_record(reference=None):
+    """New version of the application record (HR Admin only). Old versions stay unchanged."""
+    from recruitment_dashboard.hiring import documents
+
+    require_screen("applications")
+    _require_any(rules.REGENERATE_ROLES)
+    name = applicants.find_name(reference)
+    if frappe.db.count("Hiring Document", {"applicant": name, "status": rules.SCAN_PENDING}):
+        frappe.throw("Some documents are still being scanned. Please try again shortly.", frappe.ValidationError)
+    record = documents.create_record(name, frappe.session.user)
+    return {"version": record.version, "sha256": record.sha256}
+
+
+def file_response_headers(response=None, request=None):
+    """after_request hook: protective headers on document and record replies.
+
+    nosniff: the browser must use our type (PDF/JPEG/PNG), never guess HTML.
+    CSP: nothing inside the file may load or run anything; only our own pages
+    may show it in a frame. no-store: not kept in shared or browser caches."""
+    if response is None or request is None:
+        return
+    path = request.path or ""
+    if not any(path == "/api/method/" + method for method in FILE_METHODS):
+        return
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; "
+        "object-src 'self'; frame-ancestors 'self'"
+    )

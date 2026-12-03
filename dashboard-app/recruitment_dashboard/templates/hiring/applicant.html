@@ -1,7 +1,7 @@
 {#- One application, from design/mockups/applicant.html (HR view).
     Filled by hiring.js from get_applicant. Sections the role may not see are
     never sent by the server; hiring.js removes their empty boxes.
-    Opening documents and the application record: checkpoint 4.
+    Documents open in the viewer (documents.html) after the virus scan.
     Stage buttons: checkpoint 5. -#}
     <p class="small" style="margin-bottom:12px"><a href="/hiring/applications">← Applications</a></p>
 
@@ -87,9 +87,20 @@
 
         <!-- Each slot is shown on its own, even when two slots hold the same file. -->
         <section class="card" id="documents" data-section="documents" aria-labelledby="h-docs">
-          <div class="card-head"><h2 id="h-docs">Documents</h2><span class="small muted">Opening documents arrives in checkpoint 4</span></div>
+          <div class="card-head"><h2 id="h-docs">Documents</h2><span class="small muted" id="docs-note"></span></div>
           <div class="docs" id="doc-list"></div>
           <p class="muted" id="docs-none" hidden>No documents.</p>
+          <!-- Application record PDF: HR Admin, HR Manager and Auditor (masked details). -->
+          <div id="record-box" hidden style="margin-top:16px">
+            <h3 style="font-size:14px;margin:0 0 6px">Application record</h3>
+            <ul class="list" id="record-list"></ul>
+            <p class="small muted" id="record-none" hidden>Created automatically after the virus scan.</p>
+            <div id="record-regen" hidden style="margin-top:8px">
+              <button type="button" class="btn btn-sm" id="record-regen-btn">Create new version</button>
+              <span class="small muted">Earlier versions are kept unchanged.</span>
+              <p class="small" id="record-regen-error" style="color:var(--accent-text)" role="alert"></p>
+            </div>
+          </div>
         </section>
 
         <section class="card" id="declaration" data-section="declaration" aria-labelledby="h-decl">
