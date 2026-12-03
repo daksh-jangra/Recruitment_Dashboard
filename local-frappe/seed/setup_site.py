@@ -293,6 +293,47 @@ DEGREES = {
 NOTICE = ("Immediate", "15 days", "30 days", "60 days", "90 days")
 
 
+LOCAL_SENDER = "hiring@example.test"
+
+
+def ensure_local_email_account():
+    """Outgoing email to the local fake mailbox (Mailpit, compose service
+    "mailpit"). No password: Mailpit accepts anything and relays nothing, so
+    no email leaves this computer. A real mailbox is set up only at go-live."""
+    values = {
+        "email_account_name": "Sequoia HR (local)",
+        "email_id": LOCAL_SENDER,
+        "enable_incoming": 0,
+        "enable_outgoing": 1,
+        "default_outgoing": 1,
+        "smtp_server": "mailpit",
+        "smtp_port": "1025",
+        "use_tls": 0,
+        "use_ssl_for_outgoing": 0,
+        "no_smtp_authentication": 1,
+        "always_use_account_email_id_as_sender": 1,
+        "always_use_account_name_as_sender_name": 1,
+        "send_unsubscribe_message": 0,
+        "track_email_status": 0,
+        "add_signature": 0,
+    }
+    name = frappe.db.get_value("Email Account", {"email_id": LOCAL_SENDER}, "name")
+    doc = frappe.get_doc("Email Account", name) if name else frappe.new_doc("Email Account")
+    doc.update(values)
+    doc.save(ignore_permissions=True)
+    # Only this account sends: no other account may be the default.
+    for other in frappe.get_all("Email Account", filters={"name": ["!=", doc.name], "default_outgoing": 1}, pluck="name"):
+        frappe.db.set_value("Email Account", other, "default_outgoing", 0)
+    say(f"email: outgoing to the local fake mailbox (Mailpit) as {LOCAL_SENDER}")
+
+
+def ensure_interview_rounds():
+    from recruitment_dashboard.hiring.setup import ensure_interview_rounds as ensure
+
+    ensure()
+    say("interview rounds: Demo class, Panel, Technical, Skill trial (with rating skills)")
+
+
 def ensure_fake_applicants():
     if frappe.db.count("Job Applicant", {"email_id": ["like", "seed.%@example.test"]}) >= FAKE_COUNT:
         say(f"fake applications: {FAKE_COUNT} already present")
@@ -402,6 +443,8 @@ def main():
         ensure_hiring_screen()
         ensure_hr_test_users()
         ensure_fake_applicants()
+        ensure_local_email_account()
+        ensure_interview_rounds()
         frappe.db.commit()
     except BaseException:
         frappe.db.rollback()

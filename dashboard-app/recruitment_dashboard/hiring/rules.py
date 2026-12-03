@@ -48,9 +48,12 @@ SCREEN_ACCESS = {
     # Its documents and records: /hiring/applications/<reference>/documents.
     # The Auditor sees only the application record there (get_documents).
     "documents": {ADMIN, MANAGER, AUDITOR},
+    # The limited candidate page for interview panels: /hiring/interviews/<reference>.
+    # An Interviewer sees only their own candidates (checked per candidate).
+    "interview_candidate": {ADMIN, MANAGER, INTERVIEWER},
 }
 # Menu item to highlight on screens that are not menu items.
-MENU_PARENT = {"applicant": "applications", "documents": "applications"}
+MENU_PARENT = {"applicant": "applications", "documents": "applications", "interview_candidate": "interviews"}
 
 # Menu per role, in order (approved mockups and plan section 1).
 MENUS = {
@@ -149,12 +152,19 @@ def screen_for_path(path):
             return "applicant"
         if len(rest) == 2 and is_reference(rest[0]) and rest[1] == "documents":
             return "documents"
+    prefix = SCREENS["interviews"][0] + "/"
+    if path.startswith(prefix) and is_reference(path[len(prefix):]):
+        return "interview_candidate"
     return None
 
 
 def reference_from_path(path):
-    """The SQF reference in /hiring/applications/<reference>[/documents], or None."""
-    if screen_for_path(path) not in ("applicant", "documents"):
+    """The SQF reference in /hiring/applications/<reference>[/documents] or
+    /hiring/interviews/<reference>, or None."""
+    screen = screen_for_path(path)
+    if screen == "interview_candidate":
+        return path.rstrip("/")[len(SCREENS["interviews"][0]) + 1:]
+    if screen not in ("applicant", "documents"):
         return None
     return path.rstrip("/")[len(SCREENS["applications"][0]) + 1:].split("/")[0]
 
@@ -224,6 +234,8 @@ LIST_SORTS = {
 PAGE_SIZE = 25
 MAX_SEARCH_LENGTH = 80
 MAX_NOTE_LENGTH = 2000
+# Ten or more digits (spaces/dashes allowed): looks like a phone number.
+PHONE_LIKE = re.compile(r"(?:\d[\s-]?){10,}")
 ACTIVE_STAGES = tuple(s for s in STAGES if s not in ("Joined", "Rejected"))
 APPLIED_PERIODS = ("today", "week", "30days")
 
@@ -380,3 +392,122 @@ def mask_phone(value):
 
 def can_open_document(roles, slot_key):
     return has_any(roles, DOCUMENT_ROLES) and slot_key in SLOT_BY_KEY
+
+
+# --- Stages and interviews (checkpoint 5) -------------------------------------
+#
+# Plan section 3 (stage rules) and the 2026-12-03 decisions: HR = HR Admin;
+# the Boss and the admin manager = HR Manager; a separate "interview taker" =
+# Interviewer. HR Admin and HR Manager make every move; only HR Admin can undo
+# a rejection. The Interviewer and the Auditor never change a stage.
+
+STAGE_ROLES = frozenset({ADMIN, MANAGER})
+UNDO_REJECT_ROLES = frozenset({ADMIN})
+SCHEDULE_ROLES = frozenset({ADMIN, MANAGER})
+DECIDE_ROLES = frozenset({ADMIN, MANAGER})
+# Who can sit on an interview panel (HR and the Boss sit in; decision 2026-12-03).
+PANEL_ROLES = frozenset({ADMIN, MANAGER, INTERVIEWER})
+
+# Buttons: from stage -> stages it may move to by a button. "Interview" is
+# reached only by scheduling the first interview; "back from On hold" and
+# "undo rejection" go to the stage the applicant was in before.
+STAGE_MOVES = {
+    "New": ("Under review", "Rejected", "On hold"),
+    "Under review": ("Shortlisted", "Rejected", "On hold"),
+    "Shortlisted": ("Rejected", "On hold"),
+    "Interview": ("Selected", "Rejected", "On hold"),
+    "Selected": ("Offer sent", "Rejected", "On hold"),
+    "Offer sent": ("Joined", "Rejected", "On hold"),
+    "On hold": ("Rejected",),
+    "Rejected": (),
+    "Joined": (),
+}
+# Stages "On hold" may return to, and a rejection may be undone to.
+RETURNABLE_STAGES = ("New", "Under review", "Shortlisted", "Interview", "Selected", "Offer sent")
+# Stages from which an interview may be scheduled.
+SCHEDULABLE_STAGES = ("Shortlisted", "Interview")
+
+# HRMS's own Job Applicant status kept in step with our stage (plan section 3).
+HRMS_STATUS = {
+    "New": "Open", "Under review": "Open", "Shortlisted": "Open", "Interview": "Open",
+    "Selected": "Open", "Offer sent": "Open", "On hold": "Hold", "Rejected": "Rejected",
+    "Joined": "Accepted",
+}
+
+# Rejection reasons (mockup list, decision 7). HR only; never sent to the applicant.
+REJECT_REASONS = (
+    "Does not meet the qualification needed",
+    "Not enough relevant experience",
+    "Salary expectation too high",
+    "Position filled",
+    "Did not attend the interview",
+    "Did not clear the interview",
+    "Offer declined",
+    "Other",
+)
+REASON_DETAILS_REQUIRED = frozenset({"Other"})
+MAX_REASON_DETAILS = 500
+MAX_HOLD_NOTE = 500
+
+# Interview rounds and the skills rated 1-5 in each (decision 2026-12-03).
+ROUNDS = {
+    "Demo class": ("Subject knowledge", "Teaching", "Communication"),
+    "Panel": ("Subject knowledge", "Attitude", "Communication"),
+    "Technical": ("Technical skill", "Problem solving", "Communication"),
+    "Skill trial": ("Skill level", "Fitness", "Communication"),
+}
+# Rounds offered per job category (careers-site category key).
+ROUNDS_BY_CATEGORY = {
+    "academic": ("Demo class", "Panel"),
+    "sports": ("Skill trial", "Panel"),
+    "technology": ("Technical", "Panel"),
+    "operations": ("Panel",),
+}
+INTERVIEW_MODES = ("In person", "Video call", "Phone")
+MAX_PANEL = 6
+MAX_PLACE_LENGTH = 200
+MAX_FEEDBACK_LENGTH = 2000
+# The interview taker keeps access to a candidate this long after their last
+# interview with them (decision 2026-12-03); the page says when it ends.
+INTERVIEWER_ACCESS_DAYS = 30
+# Documents an Interviewer may open: CV and qualification certificates (decision 4).
+INTERVIEWER_SLOTS = frozenset({"cv", "marksheet-1", "marksheet-2", "degree-1", "degree-2", "bedctet-1", "bedctet-2"})
+# Qualification levels hidden from Interviewers (decision 4: no Class X row).
+INTERVIEWER_HIDDEN_LEVELS = frozenset({"class_x"})
+# Reminder choices on the schedule form.
+REMINDERS = {"day": 24 * 60, "hour": 60}  # minutes before the start
+
+
+def allowed_moves(stage, roles):
+    """Stages this user may move an applicant to from `stage` with a button."""
+    if not has_any(roles, STAGE_ROLES):
+        return ()
+    return STAGE_MOVES.get(stage or "New", ())
+
+
+def rounds_for_category(category):
+    """Rounds HR may pick for a job category; Panel for anything unknown."""
+    return ROUNDS_BY_CATEGORY.get(category, ("Panel",))
+
+
+def check_reason(reason, details):
+    """Error text for a rejection reason, or None if it is acceptable."""
+    if reason not in REJECT_REASONS:
+        return "Choose a reason."
+    details = (details or "").strip()
+    if reason in REASON_DETAILS_REQUIRED and not details:
+        return "Please explain the reason."
+    if len(details) > MAX_REASON_DETAILS:
+        return f"Please keep the details under {MAX_REASON_DETAILS} characters."
+    if PHONE_LIKE.search(details):
+        return "Please do not write phone numbers here."
+    return None
+
+
+def check_rating(value):
+    """A 1-5 whole-number rating, or None."""
+    try:
+        number = int(str(value))
+    except (TypeError, ValueError):
+        return None
+    return number if 1 <= number <= 5 and str(value).strip() == str(number) else None

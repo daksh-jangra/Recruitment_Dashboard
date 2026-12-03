@@ -52,11 +52,19 @@ out.append("no_platform_forced=" + str(not any("platform" in v for v in s.values
 out.append("db_redis_pinned=" + str(all("@sha256:" in s[x]["image"] for x in ["db", "redis-cache", "redis-queue"])))
 out.append("clamav_pinned=" + str("@sha256:" in s["clamav"]["image"]))
 out.append("clamav_networks=" + ",".join(sorted(s["clamav"].get("networks", {}))))
+mp = s["mailpit"]
+out.append("mailpit_bind=" + ",".join(str(p.get("host_ip", "")) + ":" + str(p.get("published")) + ">" + str(p.get("target")) for p in mp.get("ports", [])))
+out.append("mailpit_pinned=" + str("@sha256:" in mp["image"]))
+out.append("mailpit_networks=" + ",".join(sorted(mp.get("networks", {}))))
+out.append("mailui_members=" + ",".join(sorted(k for k, v in s.items() if "mailui" in v.get("networks", {}))))
+out.append("mailpit_read_only=" + str(mp.get("read_only") is True and mp.get("user") == "65534:65534"))
 print("\n".join(out))
 ')"
 sv() { printf '%s\n' "$static" | sed -n "s/^$1=//p"; }
 http_port="$(grep -E '^FRAPPE_HTTP_PORT=' .env | cut -d= -f2-)"
-check "only the frontend publishes a port" "$(sv published)" "frontend"
+mail_port="$(grep -E '^MAILPIT_HTTP_PORT=' .env | cut -d= -f2-)"
+mail_port="${mail_port:-8025}"
+check "only the frontend and the fake mailbox publish a port" "$(sv published)" "frontend,mailpit"
 check "frontend bound to loopback on FRAPPE_HTTP_PORT" "$(sv frontend_bind)" "127.0.0.1:$http_port"
 if [ "$http_port" = "8080" ]; then bad "FRAPPE_HTTP_PORT must not be 8080 (local WordPress)"; else ok "dashboard port is not 8080"; fi
 check "database, Redis, app servers and workers only on the isolated network" "$(sv inner_only_internal)" "True"
@@ -66,9 +74,14 @@ check "no forced CPU platform (native on Apple Silicon)" "$(sv no_platform_force
 check "MariaDB and Redis images pinned by digest" "$(sv db_redis_pinned)" "True"
 check "ClamAV image pinned by digest" "$(sv clamav_pinned)" "True"
 check "ClamAV only on the isolated network plus its update network" "$(sv clamav_networks)" "internal,updates"
+check "Mailpit image pinned by digest" "$(sv mailpit_pinned)" "True"
+check "Mailpit web inbox on loopback only (SMTP not published)" "$(sv mailpit_bind)" "127.0.0.1:$mail_port>8025"
+check "Mailpit on the isolated network plus its own inbox network" "$(sv mailpit_networks)" "internal,mailui"
+check "nothing else joins the inbox network" "$(sv mailui_members)" "mailpit"
+check "Mailpit runs read-only as an unprivileged user" "$(sv mailpit_read_only)" "True"
 
 # --- Running stack ------------------------------------------------------------
-for svc in db redis-cache redis-queue backend frontend clamav; do
+for svc in db redis-cache redis-queue backend frontend clamav mailpit; do
   state="$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q "$svc")" 2>/dev/null)"
   check "$svc is healthy" "$state" "healthy"
 done
@@ -80,7 +93,7 @@ cfg_exit="$(docker inspect -f '{{.State.ExitCode}}' "$(dc ps -a -q configurator)
 check "configurator finished successfully" "$cfg_exit" "0"
 
 check "frontend published on loopback only" "$(dc port frontend 8080 | cut -d: -f1)" "127.0.0.1"
-for pair in db:3306 redis-cache:6379 redis-queue:6379 backend:8000 websocket:9000; do
+for pair in db:3306 redis-cache:6379 redis-queue:6379 backend:8000 websocket:9000 mailpit:1025; do
   case "$(dc port "${pair%%:*}" "${pair#*:}" 2>/dev/null)" in
     ''|*:0) ok "${pair%%:*} port ${pair#*:} not published" ;;
     *) bad "${pair%%:*} port ${pair#*:} is published" ;;

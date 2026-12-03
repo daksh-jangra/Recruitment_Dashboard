@@ -17,7 +17,7 @@
 {%- elif key == "audit" -%}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4h6l1 2h3v15H5V6h3z"/><path d="M9 12l2 2 4-4"/></svg>
 {%- endif -%}
 {%- endmacro %}
-<body data-screen="{{ screen | e }}" data-first-name="{{ first_name | e }}"{% if reference %} data-reference="{{ reference | e }}"{% endif %}>
+<body data-screen="{{ screen | e }}" data-first-name="{{ first_name | e }}" data-can-manage="{{ 1 if can_manage else 0 }}"{% if reference %} data-reference="{{ reference | e }}"{% endif %}>
 {%- if screen == "documents" %}
 {% include "templates/hiring/documents.html" %}
 {%- else %}
@@ -45,6 +45,10 @@
     {% include "templates/hiring/applications.html" %}
     {%- elif screen == "applicant" %}
     {% include "templates/hiring/applicant.html" %}
+    {%- elif screen == "interviews" %}
+    {% include "templates/hiring/interviews.html" %}
+    {%- elif screen == "interview_candidate" %}
+    {% include "templates/hiring/interview_candidate.html" %}
     {%- else %}
     {% include "templates/hiring/placeholder.html" %}
     {%- endif %}

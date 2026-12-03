@@ -1,0 +1,86 @@
+{#- Candidate page for interview panels, from design/mockups/applicant-interviewer.html.
+    Filled by hiring.js from get_interview_candidate. The server sends only what a
+    panel member may see: qualifications (no Class X), experience, CV and
+    certificates. No email, salary, photo, notes or personal details. -#}
+    <p class="small" style="margin-bottom:12px"><a href="/hiring/interviews">← {{ screen_label | e }}</a></p>
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>This candidate could not be loaded. Please refresh the page.</span>
+    </div>
+
+    <div id="ivc" aria-busy="true">
+    <header class="card applicant-head">
+      <div class="avatar" aria-hidden="true" data-a="initials"></div>
+      <div style="flex:1;min-width:220px">
+        <h1 data-a="applicant_name"></h1>
+        <div class="applicant-meta">
+          <span data-a="job_title"></span>
+          <span class="mono" data-a="reference"></span>
+          <span data-a="experience_text"></span>
+        </div>
+      </div>
+      <span class="tag" data-a="next_text"></span>
+    </header>
+    <div class="notice info" id="access-note" hidden><span></span></div>
+
+    <div class="grid-2">
+      <div>
+        <section class="card" aria-labelledby="h-qual">
+          <div class="card-head"><h2 id="h-qual">Qualifications</h2><span class="small"><span data-a="ctet_text"></span> · <span data-a="bed_text"></span></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Level</th><th scope="col">Qualification</th><th scope="col">Board / institute</th><th scope="col" class="num">Year</th><th scope="col">Result</th></tr></thead>
+              <tbody id="qual-rows"></tbody>
+            </table>
+          </div>
+          <p class="small muted" style="margin:8px 0 0">Class X is left out of this view.</p>
+        </section>
+
+        <section class="card" aria-labelledby="h-exp">
+          <div class="card-head"><h2 id="h-exp">Experience</h2><span class="small muted" data-a="experience_total"></span></div>
+          <div class="table-wrap" id="exp-table">
+            <table>
+              <thead><tr><th scope="col">Designation</th><th scope="col">Organisation</th><th scope="col">From</th><th scope="col">To</th></tr></thead>
+              <tbody id="exp-rows"></tbody>
+            </table>
+          </div>
+          <p class="muted" id="exp-none" hidden>Fresher: no work experience.</p>
+        </section>
+
+        <section class="card" aria-labelledby="h-docs">
+          <div class="card-head"><h2 id="h-docs">Documents</h2><span class="small muted">Opening a document is recorded</span></div>
+          <div class="docs" id="doc-list"></div>
+          <p class="muted" id="docs-none" hidden>No documents.</p>
+          <p class="small muted" style="margin:8px 0 0">Interviewers see the CV and qualification certificates only.</p>
+        </section>
+      </div>
+
+      <div class="sticky" id="feedback-col"></div>
+    </div>
+    </div>
+
+<template id="fb-tpl">
+  <section class="card" aria-labelledby="">
+    <div class="card-head"><h2 data-f="title">Your feedback</h2></div>
+    <p class="small muted" data-f="state"></p>
+    <form data-f="form" onsubmit="return false">
+      <fieldset style="border:0;padding:0;margin:0 0 14px">
+        <legend class="small" style="font-weight:700;margin-bottom:6px">Ratings (1 = poor, 5 = excellent)<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></legend>
+        <div data-f="skills"></div>
+      </fieldset>
+      <div class="field">
+        <span class="label">Result<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></span>
+        <label class="check"><input type="radio" value="Cleared" data-f="res"> Recommend (cleared)</label>
+        <label class="check"><input type="radio" value="Rejected" data-f="res"> Do not recommend</label>
+      </div>
+      <div class="field">
+        <label data-f="fb-label">Comments</label>
+        <textarea maxlength="2000" data-f="comments"></textarea>
+        <span class="hint">Do not write phone numbers here.</span>
+      </div>
+      <button type="submit" class="btn btn-primary" data-f="send">Send feedback</button>
+      <p class="small" data-f="error" style="color:var(--accent-text)" role="alert"></p>
+      <p class="small muted" style="margin:10px 0 0">HR makes the final decision. Once sent, your feedback cannot be changed.</p>
+    </form>
+  </section>
+</template>

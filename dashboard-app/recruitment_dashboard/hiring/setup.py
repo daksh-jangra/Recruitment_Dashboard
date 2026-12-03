@@ -44,3 +44,51 @@ def ensure_roles():
 
     if changed:
         frappe.clear_cache()
+
+
+def ensure_interview_rounds():
+    """The interview rounds and their rating skills (HRMS Interview Round and
+    Skill). No designation on a round, so HRMS's "round is only for
+    designation X" check never blocks scheduling (checkpoint 1, TODO 4).
+    Existing rounds keep any skills added later; missing skills are added."""
+    from recruitment_dashboard.hiring.rules import ROUNDS
+
+    for skills in ROUNDS.values():
+        for skill in skills:
+            if not frappe.db.exists("Skill", skill):
+                frappe.get_doc({"doctype": "Skill", "skill_name": skill}).insert(ignore_permissions=True)
+    for name, skills in ROUNDS.items():
+        if frappe.db.exists("Interview Round", name):
+            doc = frappe.get_doc("Interview Round", name)
+        else:
+            doc = frappe.new_doc("Interview Round")
+            doc.round_name = name
+        have = {row.skill for row in doc.expected_skill_set}
+        for skill in skills:
+            if skill not in have:
+                doc.append("expected_skill_set", {"skill": skill})
+        if doc.is_new() or len(have) != len(doc.expected_skill_set):
+            doc.save(ignore_permissions=True)
+
+
+def ensure_hrms_reminders_off():
+    """HRMS's own interview emails name the applicant's internal ID and put every
+    address in one email; ours replace them (hiring/interviews.py)."""
+    for field in ("send_interview_reminder", "send_interview_feedback_reminder"):
+        if frappe.db.get_single_value("HR Settings", field):
+            frappe.db.set_single_value("HR Settings", field, 0)
+
+
+def ensure_no_erpnext_email_footer():
+    """Candidates should not see "Sent via ERPNext" under our emails. Frappe reads
+    this System Settings value through its defaults (email_body.get_footer)."""
+    if not frappe.db.get_single_value("System Settings", "disable_standard_email_footer"):
+        frappe.db.set_single_value("System Settings", "disable_standard_email_footer", 1)
+    frappe.db.set_default("disable_standard_email_footer", 1)
+
+
+def after_migrate():
+    ensure_roles()
+    ensure_interview_rounds()
+    ensure_hrms_reminders_off()
+    ensure_no_erpnext_email_footer()

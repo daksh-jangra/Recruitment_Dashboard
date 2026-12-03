@@ -15,9 +15,10 @@ def load_json(path):
 class ApplicantDataModelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.custom_fields = load_json(
-            PACKAGE_ROOT / "fixtures" / "custom_field.json"
-        )
+        all_fields = load_json(PACKAGE_ROOT / "fixtures" / "custom_field.json")
+        cls.custom_fields = [f for f in all_fields if f["dt"] == "Job Applicant"]
+        cls.interview_fields = [f for f in all_fields if f["dt"] == "Interview"]
+        cls.all_custom_fields = all_fields
         cls.doctypes = {
             "Applicant Qualification": load_json(
                 PACKAGE_ROOT
@@ -87,6 +88,18 @@ class ApplicantDataModelTests(unittest.TestCase):
             self.assertEqual(field["name"], "Job Applicant-" + field["fieldname"])
             self.assertEqual(field["module"], "Recruitment Dashboard")
             previous = field["fieldname"]
+
+    def test_interview_fields_follow_to_time_and_are_read_only(self):
+        # Checkpoint 5: our extra Interview fields, set only by hiring/interviews.py.
+        self.assertEqual(len(self.all_custom_fields), len(self.custom_fields) + len(self.interview_fields))
+        previous = "to_time"
+        for field in self.interview_fields:
+            self.assertEqual(field["insert_after"], previous, field["fieldname"])
+            self.assertEqual(field["name"], "Interview-" + field["fieldname"])
+            self.assertTrue(field["fieldname"].startswith("hr_"))
+            self.assertEqual(field["read_only"], 1, field["fieldname"])
+            previous = field["fieldname"]
+        self.assertEqual([f["fieldname"] for f in self.interview_fields][:3], ["hr_mode", "hr_place", "hr_cancelled"])
 
     def test_old_combined_address_field_is_gone(self):
         fieldnames = {field["fieldname"] for field in self.custom_fields}

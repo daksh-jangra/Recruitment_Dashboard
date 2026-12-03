@@ -207,6 +207,25 @@ services:
       timeout: 10s
       retries: 30
 
+  # Fake mailbox (phase 3, checkpoint 5). Catches every email the dashboard
+  # sends; nothing leaves this computer (no relay is configured). SMTP on the
+  # isolated network only; the web inbox on loopback: http://127.0.0.1:8025
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    tmpfs: [/tmp]
+    command: ["--disable-version-check", "--block-remote-css-and-fonts", "--max", "500"]
+    networks: [internal, mailui]
+    ports:
+      - "127.0.0.1:${MAILPIT_HTTP_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   db:
     image: mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
     restart: unless-stopped
@@ -263,6 +282,8 @@ networks:
     name: sqf-integration
   # Outbound internet for the virus database updates only (clamav).
   updates:
+  # Lets Mailpit publish its loopback web inbox (mailpit only).
+  mailui:
 
 secrets:
   apps_json:
