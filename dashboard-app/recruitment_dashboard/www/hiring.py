@@ -16,8 +16,10 @@ import frappe
 from recruitment_dashboard import __version__
 from recruitment_dashboard.hiring.rules import (
     MENU_PARENT,
+    SCHEDULE_ROLES,
     SCREENS,
     can_open,
+    has_any,
     hiring_roles,
     landing_screen,
     menu_for,
@@ -29,7 +31,6 @@ from recruitment_dashboard.hiring.rules import (
 no_cache = 1
 
 PLACEHOLDER_NOTES = {
-    "interviews": "Interview scheduling arrives in checkpoint 5.",
     "settings": "Settings (job posts and the HR team) arrive in a later checkpoint.",
     "audit": "The audit log arrives in checkpoint 7.",
 }
@@ -62,11 +63,19 @@ def get_context(context):
         raise frappe.PermissionError("Not permitted.")
 
     reference = None
-    if screen in ("applicant", "documents"):
+    if screen in ("applicant", "documents", "interview_candidate"):
         reference = reference_from_path(path)
         # 404 for an unknown reference (same answer whatever the reason).
-        if not frappe.db.exists("Job Applicant", {"reference_number": reference}):
+        name = frappe.db.get_value("Job Applicant", {"reference_number": reference}, "name")
+        if not name:
             raise frappe.PageDoesNotExistError
+        # An Interviewer sees only candidates they interview, for 30 days after
+        # the last interview; anyone else gets the same 404 as an unknown one.
+        if screen == "interview_candidate" and not has_any(roles, SCHEDULE_ROLES):
+            from recruitment_dashboard.hiring.interviews import access_until
+
+            if not access_until(frappe.session.user, name):
+                raise frappe.PageDoesNotExistError
 
     full_name = frappe.db.get_value("User", frappe.session.user, "full_name") or frappe.session.user
     menu = menu_for(roles)
@@ -88,6 +97,8 @@ def get_context(context):
     context.full_name = full_name
     context.first_name = full_name.split(" ")[0]
     context.role_label = role_label(roles)
+    # Only changes what the page offers; every action is checked again on the server.
+    context.can_manage = has_any(roles, SCHEDULE_ROLES)
     context.placeholder_note = PLACEHOLDER_NOTES.get(screen, "")
     context.asset_version = __version__
     # The reference, not the applicant's name, so names stay out of browser history.

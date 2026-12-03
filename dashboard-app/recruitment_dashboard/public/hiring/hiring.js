@@ -611,10 +611,152 @@
           hl.appendChild(li);
         });
       }
+      renderStage(d);
+      renderApplicantInterviews(d);
       document.getElementById("applicant").setAttribute("aria-busy", "false");
     }
 
     var polls = 0;
+    var current = null;
+    var pendingMove = null;
+
+    var MOVE_LABELS = {
+      "Under review": "Move to Under review", "Shortlisted": "Shortlist", "Selected": "Select",
+      "Offer sent": "Offer sent", "Joined": "Joined", "On hold": "On hold", "Rejected": "Reject"
+    };
+
+    function stageButton(label, cls, onClick) {
+      var b = cell("button", label, "btn " + (cls || ""));
+      b.type = "button";
+      b.addEventListener("click", onClick);
+      return b;
+    }
+
+    function openMove(target, title, textLine, button, noteLabel, noteRequired) {
+      pendingMove = { target: target, noteRequired: noteRequired };
+      document.getElementById("mv-title").textContent = title;
+      document.getElementById("mv-text").textContent = textLine;
+      document.getElementById("mv-confirm").textContent = button;
+      document.getElementById("mv-note-label").textContent = noteLabel;
+      document.getElementById("mv-note").value = "";
+      document.getElementById("mv-error").textContent = "";
+      window.location.hash = "move";
+    }
+
+    function renderStage(d) {
+      current = d;
+      var box = document.getElementById("stage-actions");
+      box.textContent = "";
+      var o = d.stage_options || {};
+      var name = d.applicant_name || "this applicant";
+      (o.moves || []).forEach(function (target) {
+        if (target === "Rejected") {
+          box.appendChild(stageButton("Reject", "btn-danger", function () {
+            document.getElementById("rej-title").textContent = "Reject " + name + "?";
+            document.getElementById("rej-error").textContent = "";
+            document.getElementById("rej-details").value = "";
+            document.getElementById("rej-interviews").hidden = !(d.interviews || []).some(function (iv) { return iv.can_change; });
+            window.location.hash = "reject";
+          }));
+        } else if (target === "On hold") {
+          box.appendChild(stageButton("On hold", "", function () {
+            openMove("On hold", "Put " + name + " on hold?", "They can be moved back to the stage they are in now.", "Put on hold", "Reason (optional)", false);
+          }));
+        } else {
+          box.appendChild(stageButton(MOVE_LABELS[target] || target, "btn-primary", function () {
+            openMove(target, (MOVE_LABELS[target] || target) + ": " + name + "?", "Stage: " + d.stage + " → " + target + ".", MOVE_LABELS[target] || target, "Note (optional)", false);
+          }));
+        }
+      });
+      if (o.back_to) {
+        box.appendChild(stageButton("Back to " + o.back_to, "btn-primary", function () {
+          openMove("back", "Move " + name + " back?", "Stage: On hold → " + o.back_to + ".", "Move back", "Note (optional)", false);
+        }));
+      }
+      if (o.undo_to) {
+        box.appendChild(stageButton("Undo rejection", "", function () {
+          openMove("undo", "Undo the rejection of " + name + "?", "Stage: Rejected → " + o.undo_to + ". Only HR Admin can do this.", "Undo rejection", "Reason (required)", true);
+        }));
+      }
+      if (o.can_schedule) {
+        var a = cell("a", "Schedule interview", "btn");
+        a.href = "/hiring/interviews?schedule=" + encodeURIComponent(reference) + "#schedule";
+        box.appendChild(a);
+      }
+      document.getElementById("stage-hint").hidden = !box.children.length;
+      fillReasons(o.reasons || []);
+    }
+
+    function renderApplicantInterviews(d) {
+      var section = document.getElementById("interviews");
+      var list = d.interviews || [];
+      var canSchedule = d.stage_options && d.stage_options.can_schedule;
+      section.hidden = !list.length && !canSchedule;
+      var ul = document.getElementById("iv-list");
+      ul.textContent = "";
+      list.forEach(function (iv) {
+        var li = document.createElement("li");
+        li.style.display = "block";
+        var head = cell("strong", iv.round);
+        li.appendChild(head);
+        li.appendChild(cell("span", " · " + formatDate(iv.date, { weekday: "short", day: "numeric", month: "short" }) + ", " + iv.start + "-" + iv.end + " · " + iv.mode, "small"));
+        li.appendChild(document.createTextNode(" "));
+        li.appendChild(cell("span", iv.status, "tag"));
+        if (iv.interviewers && iv.interviewers.length) li.appendChild(cell("div", iv.interviewers.join(", "), "small muted"));
+        if (iv.feedback_count) {
+          var fb = cell("div", "", "small");
+          fb.appendChild(cell("span", stars(iv.average_rating), "stars"));
+          fb.appendChild(document.createTextNode(" " + iv.recommend_count + " of " + iv.feedback_count + " recommend"));
+          li.appendChild(fb);
+        }
+        (iv.feedback || []).forEach(function (f) {
+          var p = cell("p", "", "small");
+          p.style.margin = "4px 0 0";
+          p.style.whiteSpace = "pre-line";
+          p.appendChild(cell("strong", f.by + " (" + (f.result === "Cleared" ? "recommends" : "does not recommend") + ", " + f.rating + "/5): "));
+          p.appendChild(document.createTextNode(f.comments || "-"));
+          li.appendChild(p);
+        });
+        if (iv.can_change || iv.can_decide) {
+          var link = cell("a", "Manage on the Interviews page", "small");
+          link.href = "/hiring/interviews#iv-" + encodeURIComponent(iv.interview);
+          li.appendChild(cell("div", "", ""));
+          li.lastChild.appendChild(link);
+        }
+        ul.appendChild(li);
+      });
+      document.getElementById("iv-none").hidden = list.length > 0;
+    }
+
+    function moveStage(params, errorBox, button) {
+      errorBox.textContent = "";
+      button.disabled = true;
+      params.reference = reference;
+      params.expected = current ? current.stage : "";
+      return call("move_stage", params, "POST").then(function () {
+        window.location.hash = "";
+        return load();
+      }).catch(function (err) {
+        errorBox.textContent = err.userMessage || "The stage could not be changed. Please refresh and try again.";
+      }).then(function () { button.disabled = false; });
+    }
+
+    var mvConfirm = document.getElementById("mv-confirm");
+    if (mvConfirm) mvConfirm.addEventListener("click", function () {
+      var note = document.getElementById("mv-note").value.trim();
+      var errorBox = document.getElementById("mv-error");
+      if (pendingMove.noteRequired && !note) { errorBox.textContent = "Please give a reason."; return; }
+      moveStage({ target: pendingMove.target, details: note }, errorBox, mvConfirm);
+    });
+    var rejConfirm = document.getElementById("rej-confirm");
+    if (rejConfirm) rejConfirm.addEventListener("click", function () {
+      var reason = document.getElementById("rej-reason").value;
+      var details = document.getElementById("rej-details").value.trim();
+      var errorBox = document.getElementById("rej-error");
+      if (!reason) { errorBox.textContent = "Choose a reason."; return; }
+      if (reason === "Other" && !details) { errorBox.textContent = "Please explain the reason."; return; }
+      moveStage({ target: "Rejected", reason: reason, details: details }, errorBox, rejConfirm);
+    });
 
     function renderRecords(d, viewer) {
       var box = document.getElementById("record-box");
@@ -835,7 +977,539 @@
     load();
   }
 
-  var screens = { home: home, applications: applications, applicant: applicant, documents: viewerScreen };
+  // ----- Interviews (checkpoint 5) -----
+
+  function stars(avg) {
+    if (avg === null || avg === undefined) return "";
+    var full = Math.floor(avg), half = avg - full >= 0.5;
+    return "★".repeat(full) + (half ? "½" : "");
+  }
+
+  function fillReasons(reasons, preferred) {
+    document.querySelectorAll("select[data-reasons]").forEach(function (select) {
+      if (select.options.length) return;
+      var first = document.createElement("option");
+      first.value = "";
+      first.textContent = "Choose a reason";
+      select.appendChild(first);
+      reasons.forEach(function (r) {
+        var o = document.createElement("option");
+        o.value = r;
+        o.textContent = r === "Other" ? "Other (explain below)" : r;
+        select.appendChild(o);
+      });
+      if (preferred) select.value = preferred;
+    });
+  }
+
+  function dayTitle(iso, today) {
+    var label = formatDate(iso, { weekday: "short", day: "numeric", month: "short" });
+    return iso === today ? "Today · " + label : label;
+  }
+
+  function interviewsScreen() {
+    var data = null;
+    var tab = "upcoming";
+    var options = null;
+    var editing = null;
+    var target = null;
+    var params = new URLSearchParams(window.location.search);
+    var manage = document.body.getAttribute("data-can-manage") === "1";
+
+    function flash(message) {
+      var box = document.getElementById("iv-message");
+      box.querySelector("span").textContent = message;
+      box.hidden = !message;
+    }
+
+    function personLink(row) {
+      var a = document.createElement("a");
+      a.href = (data.mode === "hr" ? "/hiring/applications/" : "/hiring/interviews/") + encodeURIComponent(row.reference);
+      a.appendChild(cell("strong", row.applicant_name || row.reference));
+      return a;
+    }
+
+    function actionButton(label, cls, fn) {
+      var b = cell("button", label, "btn btn-sm " + (cls || ""));
+      b.type = "button";
+      b.addEventListener("click", fn);
+      return b;
+    }
+
+    function decideButtons(row) {
+      var span = cell("span", "", "actions");
+      span.appendChild(actionButton("Select", "btn-primary", function () {
+        if (!window.confirm("Select " + row.applicant_name + "? This records the decision and moves them to Selected.")) return;
+        decide(row, "select");
+      }));
+      span.appendChild(actionButton("Next round", "", function () { decide(row, "next"); }));
+      span.appendChild(actionButton("Reject", "btn-danger", function () {
+        target = row;
+        document.getElementById("dr-title").textContent = "Reject " + row.applicant_name + "?";
+        document.getElementById("dr-error").textContent = "";
+        document.getElementById("dr-details").value = "";
+        document.getElementById("dr-reason").value = "Did not clear the interview";
+        window.location.hash = "decide-reject";
+      }));
+      return span;
+    }
+
+    function rowItem(row) {
+      var li = cell("li", "", "iv");
+      li.id = "iv-" + row.interview;
+      var time = cell("span", row.start, "time");
+      time.appendChild(cell("small", "to " + row.end));
+      li.appendChild(time);
+      var mid = document.createElement("span");
+      mid.appendChild(personLink(row));
+      mid.appendChild(cell("span", " · " + text(row.job_title), "muted small"));
+      mid.appendChild(document.createElement("br"));
+      var line = cell("span", row.round + " · ", "small");
+      line.appendChild(cell("span", row.mode, "tag"));
+      if (row.place) line.appendChild(document.createTextNode(" · " + row.place));
+      if (row.interviewers.length) line.appendChild(document.createTextNode(" · " + row.interviewers.join(", ")));
+      mid.appendChild(line);
+      if (data.mode === "hr" && (row.tab === "feedback" || row.tab === "decision" || row.tab === "past")) {
+        var fb = cell("span", "", "small");
+        fb.appendChild(document.createElement("br"));
+        if (row.tab === "past") fb.appendChild(cell("span", row.status, "tag"));
+        else fb.appendChild(document.createTextNode("Feedback: " + row.feedback_count + " of " + row.interviewers.length + " sent"));
+        mid.appendChild(fb);
+      }
+      if (data.mode === "interviewer") {
+        var st = cell("span", "", "small");
+        st.appendChild(document.createElement("br"));
+        st.appendChild(document.createTextNode(row.feedback_given ? "Feedback sent" : row.can_give_feedback ? "Feedback waiting" : row.decided ? "Decided" : ""));
+        mid.appendChild(st);
+      }
+      li.appendChild(mid);
+      if (data.mode === "hr" && row.tab === "upcoming" && manage) {
+        var acts = cell("span", "", "actions");
+        acts.appendChild(actionButton("Change", "", function () { openSchedule(row); }));
+        acts.appendChild(actionButton("Cancel", "", function () {
+          target = row;
+          document.getElementById("can-text").textContent = row.applicant_name + " · " + row.round + " · " +
+            dayTitle(row.date, data.today) + ", " + row.start + ".";
+          document.getElementById("can-error").textContent = "";
+          window.location.hash = "cancel-iv";
+        }));
+        li.appendChild(acts);
+      } else if (data.mode === "hr" && row.tab === "feedback" && manage) {
+        li.appendChild(decideButtons(row));
+      } else if (data.mode === "interviewer" && row.can_give_feedback) {
+        var a = cell("a", "Give feedback", "btn btn-sm btn-primary");
+        a.href = "/hiring/interviews/" + encodeURIComponent(row.reference);
+        li.appendChild(a);
+      }
+      return li;
+    }
+
+    function renderDays(rows) {
+      var box = document.getElementById("iv-days");
+      box.textContent = "";
+      var groups = [];
+      rows.forEach(function (r) {
+        var g = groups[groups.length - 1];
+        if (!g || g.date !== r.date) { g = { date: r.date, rows: [] }; groups.push(g); }
+        g.rows.push(r);
+      });
+      groups.forEach(function (g) {
+        var day = cell("div", "", "day");
+        day.appendChild(cell("h2", dayTitle(g.date, data.today), "day-head"));
+        var card = cell("div", "", "card");
+        card.style.padding = "4px 18px";
+        var ul = cell("ul", "", "list");
+        g.rows.forEach(function (r) { ul.appendChild(rowItem(r)); });
+        card.appendChild(ul);
+        day.appendChild(card);
+        box.appendChild(day);
+      });
+      box.setAttribute("aria-busy", "false");
+    }
+
+    function renderDecisions(rows) {
+      var boxEl = document.getElementById("decision-box");
+      var ul = document.getElementById("decision-list");
+      ul.textContent = "";
+      boxEl.hidden = !rows.length || !manage;
+      rows.forEach(function (r) {
+        var li = document.createElement("li");
+        li.id = "iv-" + r.interview;
+        var grow = cell("span", "", "grow");
+        grow.appendChild(personLink(r));
+        grow.appendChild(cell("span", " · " + text(r.job_title) + " · " + r.round + " · " + formatDate(r.date, { day: "numeric", month: "short" }), "muted small"));
+        grow.appendChild(document.createElement("br"));
+        var sm = cell("span", "", "small");
+        var st = cell("span", stars(r.average_rating), "stars");
+        st.setAttribute("aria-label", "Average " + r.average_rating + " out of 5");
+        sm.appendChild(st);
+        sm.appendChild(document.createTextNode(" " + r.recommend_count + " of " + r.feedback_count + " interviewers recommend"));
+        grow.appendChild(sm);
+        (r.feedback || []).forEach(function (f) {
+          var p = cell("span", "", "small muted");
+          p.style.display = "block";
+          p.textContent = f.by + " (" + f.rating + "/5): " + (f.comments || "-");
+          grow.appendChild(p);
+        });
+        li.appendChild(grow);
+        li.appendChild(decideButtons(r));
+        ul.appendChild(li);
+      });
+    }
+
+    function render() {
+      var tabs = document.getElementById("iv-tabs");
+      tabs.textContent = "";
+      var list;
+      var names = data.mode === "hr"
+        ? [["upcoming", "Upcoming"], ["feedback", "Waiting for feedback"], ["decision", "Waiting for decision"], ["past", "Past"]]
+        : [["upcoming", "Upcoming"], ["past", "Past"]];
+      names.forEach(function (t) {
+        var n = data.mode === "hr" ? data.counts[t[0]] : data[t[0]].length;
+        var a = cell("a", t[1]);
+        a.href = "#";
+        if (tab === t[0]) a.setAttribute("aria-current", "page");
+        a.appendChild(cell("span", String(n), "n"));
+        a.addEventListener("click", function (e) { e.preventDefault(); tab = t[0]; render(); });
+        tabs.appendChild(a);
+      });
+      if (data.mode === "hr") {
+        document.getElementById("iv-summary").textContent = data.this_week + " this week · " + data.counts.feedback +
+          " waiting for feedback · " + data.counts.decision + " waiting for your decision";
+        renderDecisions(tab === "upcoming" || tab === "decision" ? data.tabs.decision : []);
+        list = tab === "decision" ? [] : data.tabs[tab];
+        document.getElementById("iv-none").hidden = list.length > 0 || (tab === "decision" && data.tabs.decision.length > 0);
+      } else {
+        document.getElementById("iv-summary").textContent = data.upcoming.length + " upcoming · you see each candidate until 30 days after your last interview with them";
+        list = data[tab];
+        document.getElementById("iv-none").hidden = list.length > 0;
+      }
+      renderDays(list);
+      var hash = window.location.hash.slice(1);
+      if (hash.indexOf("iv-") === 0) {
+        var el = document.getElementById(hash);
+        if (el) { el.scrollIntoView(); el.style.background = "var(--surface-2)"; }
+      }
+    }
+
+    function load() {
+      return call("list_interviews").then(function (d) {
+        data = d;
+        if (d.reasons) fillReasons(d.reasons, "Did not clear the interview");
+        var hash = window.location.hash.slice(1);
+        if (hash.indexOf("iv-") === 0 && d.tabs) {
+          Object.keys(d.tabs).forEach(function (k) {
+            if (d.tabs[k].some(function (r) { return "iv-" + r.interview === hash; })) tab = k;
+          });
+        }
+        render();
+      }).catch(function () { document.getElementById("load-error").hidden = false; });
+    }
+
+    function decide(row, decision, reason, details, errorBox) {
+      return call("decide_interview", { interview: row.interview, decision: decision, reason: reason || "", details: details || "" }, "POST").then(function () {
+        if (decision === "next") {
+          flash("Next round for " + row.applicant_name + ": choose the round and time.");
+          return load().then(function () { openSchedule(null, row.reference); });
+        }
+        window.location.hash = "";
+        flash(decision === "select" ? row.applicant_name + " is now Selected." : row.applicant_name + " has been rejected.");
+        return load();
+      }).catch(function (err) {
+        var message = err.userMessage || "The decision could not be saved. Please refresh and try again.";
+        if (errorBox) errorBox.textContent = message; else flash(message);
+      });
+    }
+
+    // --- schedule / change form ---
+    function el(id) { return document.getElementById(id); }
+
+    function fillRounds(rounds, selected) {
+      var select = el("sch-round");
+      select.textContent = "";
+      rounds.forEach(function (r) {
+        var o = document.createElement("option");
+        o.value = r;
+        o.textContent = r;
+        select.appendChild(o);
+      });
+      if (selected) select.value = selected;
+    }
+
+    function candidateFor(reference) {
+      return (options.candidates || []).filter(function (c) { return c.reference === reference; })[0];
+    }
+
+    function openSchedule(row, reference) {
+      editing = row;
+      var ready = options ? Promise.resolve() : call("schedule_options").then(function (o) {
+        options = o;
+        var cand = el("sch-cand");
+        o.candidates.forEach(function (c) {
+          var opt = document.createElement("option");
+          opt.value = c.reference;
+          opt.textContent = c.applicant_name + " - " + c.job_title + " - " + c.reference;
+          cand.appendChild(opt);
+        });
+        cand.addEventListener("change", function () {
+          var c = candidateFor(cand.value);
+          fillRounds(c ? c.rounds : []);
+        });
+        o.modes.forEach(function (m) {
+          var opt = document.createElement("option");
+          opt.value = m;
+          opt.textContent = m;
+          el("sch-mode").appendChild(opt);
+        });
+        var panel = el("sch-panel");
+        o.panel.forEach(function (p) {
+          var label = cell("label", "", "check");
+          var box = document.createElement("input");
+          box.type = "checkbox";
+          box.value = p.user;
+          label.appendChild(box);
+          label.appendChild(document.createTextNode(" " + p.name + " (" + p.role + ")"));
+          panel.appendChild(label);
+        });
+        el("sch-date").min = o.today;
+      });
+      return ready.then(function () {
+        el("sch-error").textContent = "";
+        el("sch-title").textContent = row ? "Change interview" : "Schedule interview";
+        el("sch-save").textContent = row ? "Save and send update" : "Schedule and send";
+        el("sch-cand-field").hidden = !!row;
+        el("sch-cand-fixed").hidden = !row;
+        el("sch-round").disabled = !!row;
+        if (row) {
+          el("sch-cand-fixed").querySelector("strong").textContent = row.applicant_name + " - " + row.job_title + " - " + row.reference;
+          fillRounds([row.round], row.round);
+          el("sch-mode").value = row.mode;
+          el("sch-date").value = row.date;
+          el("sch-start").value = row.start;
+          el("sch-end").value = row.end;
+          el("sch-place").value = row.place || "";
+          el("sch-remind-day").checked = row.reminders.indexOf("1 day before") >= 0;
+          el("sch-remind-hour").checked = row.reminders.indexOf("1 hour before") >= 0;
+          el("sch-panel").querySelectorAll("input").forEach(function (b) { b.checked = (row.panel || []).indexOf(b.value) >= 0; });
+        } else {
+          el("sch-cand").value = reference && candidateFor(reference) ? reference : "";
+          var c = candidateFor(el("sch-cand").value);
+          fillRounds(c ? c.rounds : []);
+          if (!el("sch-date").value) el("sch-date").value = options.today;
+          el("sch-panel").querySelectorAll("input").forEach(function (b) { b.checked = false; });
+        }
+        window.location.hash = "schedule";
+      });
+    }
+
+    if (manage) {
+      el("schedule-open").addEventListener("click", function (e) { e.preventDefault(); openSchedule(null); });
+      el("sch-save").addEventListener("click", function () {
+        var panel = [];
+        el("sch-panel").querySelectorAll("input:checked").forEach(function (b) { panel.push(b.value); });
+        var form = {
+          round: el("sch-round").value, mode: el("sch-mode").value, date: el("sch-date").value,
+          start: el("sch-start").value, end: el("sch-end").value, place: el("sch-place").value.trim(),
+          interviewers: JSON.stringify(panel),
+          remind_day: el("sch-remind-day").checked ? "1" : "0", remind_hour: el("sch-remind-hour").checked ? "1" : "0",
+          send_invite: el("sch-invite").checked ? "1" : "0"
+        };
+        var errorBox = el("sch-error");
+        errorBox.textContent = "";
+        if (!editing && !el("sch-cand").value) { errorBox.textContent = "Choose a candidate."; return; }
+        if (!panel.length) { errorBox.textContent = "Choose at least one interviewer."; return; }
+        var method = editing ? "change_interview" : "schedule_interview";
+        if (editing) form.interview = editing.interview; else form.reference = el("sch-cand").value;
+        var button = el("sch-save");
+        button.disabled = true;
+        call(method, form, "POST").then(function () {
+          window.location.hash = "";
+          window.history.replaceState(null, "", window.location.pathname);
+          flash(editing ? "Interview changed." + (form.send_invite === "1" ? " Everyone invited gets the update." : "")
+                        : "Interview scheduled." + (form.send_invite === "1" ? " Invitations are on their way." : ""));
+          tab = "upcoming";
+          options = options && editing ? options : null;
+          if (!editing) { el("sch-cand").length = 1; el("sch-mode").textContent = ""; el("sch-panel").textContent = ""; }
+          return load();
+        }).catch(function (err) {
+          errorBox.textContent = err.userMessage || "The interview could not be saved. Please check the details and try again.";
+        }).then(function () { button.disabled = false; });
+      });
+      el("can-confirm").addEventListener("click", function () {
+        var button = el("can-confirm");
+        button.disabled = true;
+        call("cancel_interview", { interview: target.interview }, "POST").then(function () {
+          window.location.hash = "";
+          flash("Interview cancelled. Everyone invited has been told.");
+          return load();
+        }).catch(function (err) {
+          el("can-error").textContent = err.userMessage || "The interview could not be cancelled. Please refresh and try again.";
+        }).then(function () { button.disabled = false; });
+      });
+      el("dr-confirm").addEventListener("click", function () {
+        var reason = el("dr-reason").value;
+        var details = el("dr-details").value.trim();
+        if (!reason) { el("dr-error").textContent = "Choose a reason."; return; }
+        if (reason === "Other" && !details) { el("dr-error").textContent = "Please explain the reason."; return; }
+        var button = el("dr-confirm");
+        button.disabled = true;
+        decide(target, "reject", reason, details, el("dr-error")).then(function () { button.disabled = false; });
+      });
+    }
+
+    load().then(function () {
+      if (manage && (params.get("schedule") || window.location.hash === "#schedule")) {
+        openSchedule(null, params.get("schedule"));
+      }
+    });
+  }
+
+  // ----- Candidate page for interview panels (/hiring/interviews/<reference>) -----
+
+  function interviewCandidate() {
+    var reference = document.body.getAttribute("data-reference");
+
+    function docLink(doc) {
+      var item = cell(doc.can_open ? "a" : "span", "", "doc");
+      if (doc.can_open) {
+        item.href = "/api/method/recruitment_dashboard.hiring.api.open_document?" +
+          new URLSearchParams({ reference: reference, slot: doc.slot }).toString();
+        item.target = "_blank";
+        item.rel = "noopener";
+      } else item.setAttribute("aria-disabled", "true");
+      item.appendChild(cell("span", doc.type, "ico " + (doc.type === "PDF" ? "pdf" : "img")));
+      var wrap = document.createElement("span");
+      wrap.appendChild(cell("span", doc.label, "t"));
+      var line = cell("span", fileSize(doc.size) + " · ", "s");
+      line.appendChild(scanBadge(doc.status));
+      wrap.appendChild(line);
+      item.appendChild(wrap);
+      return item;
+    }
+
+    function feedbackCard(iv, d) {
+      var node = document.getElementById("fb-tpl").content.firstElementChild.cloneNode(true);
+      var q = function (k) { return node.querySelector('[data-f="' + k + '"]'); };
+      var id = "fb-" + iv.interview;
+      q("title").id = id;
+      node.setAttribute("aria-labelledby", id);
+      q("title").textContent = "Your feedback · " + iv.round;
+      var day = formatDate(iv.date, { weekday: "short", day: "numeric", month: "short" });
+      var form = q("form");
+      if (iv.feedback_given) { q("state").textContent = "Thank you. Your feedback for " + day + " has been sent."; form.remove(); return node; }
+      if (iv.status === "Cancelled") { q("state").textContent = "This interview was cancelled."; form.remove(); return node; }
+      if (iv.decided) { q("state").textContent = "HR has already decided this round."; form.remove(); return node; }
+      if (!iv.can_give_feedback) {
+        q("state").textContent = d.is_hr && iv.interviewers.length === 0 ? "" : "You can send feedback on or after the interview day (" + day + ").";
+        form.remove();
+        return node;
+      }
+      q("state").textContent = "Interview on " + day + ", " + iv.start + ".";
+      var skills = q("skills");
+      iv.skills.forEach(function (skill, i) {
+        var row = cell("div", "", "field");
+        row.style.gridTemplateColumns = "1fr 90px";
+        row.style.alignItems = "center";
+        row.style.marginBottom = "6px";
+        var sid = iv.interview + "-s" + i;
+        var label = cell("label", skill);
+        label.htmlFor = sid;
+        label.style.fontWeight = "600";
+        var select = document.createElement("select");
+        select.id = sid;
+        select.setAttribute("data-skill", skill);
+        ["", "1", "2", "3", "4", "5"].forEach(function (v) {
+          var o = document.createElement("option");
+          o.value = v;
+          o.textContent = v || "-";
+          select.appendChild(o);
+        });
+        row.appendChild(label);
+        row.appendChild(select);
+        skills.appendChild(row);
+      });
+      node.querySelectorAll('[data-f="res"]').forEach(function (r) { r.name = "res-" + iv.interview; });
+      q("comments").id = "c-" + iv.interview;
+      q("fb-label").htmlFor = "c-" + iv.interview;
+      form.addEventListener("submit", function () {
+        var ratings = {}, missing = false;
+        skills.querySelectorAll("select").forEach(function (s) {
+          if (!s.value) missing = true;
+          ratings[s.getAttribute("data-skill")] = s.value;
+        });
+        var res = form.querySelector('[data-f="res"]:checked');
+        var errorBox = q("error");
+        errorBox.textContent = "";
+        if (missing) { errorBox.textContent = "Rate every skill from 1 to 5."; return; }
+        if (!res) { errorBox.textContent = "Choose Recommend or Do not recommend."; return; }
+        q("send").disabled = true;
+        call("give_feedback", { interview: iv.interview, ratings: JSON.stringify(ratings), result: res.value, comments: q("comments").value.trim() }, "POST")
+          .then(load).catch(function (err) {
+            errorBox.textContent = err.userMessage || "Your feedback could not be sent. Please try again.";
+            q("send").disabled = false;
+          });
+      });
+      return node;
+    }
+
+    function render(d) {
+      var initials = (d.applicant_name || "").split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join("").toUpperCase();
+      setA("initials", initials);
+      setA("applicant_name", d.applicant_name);
+      setA("job_title", d.job_title);
+      setA("reference", d.reference);
+      setA("experience_text", d.is_fresher ? "Fresher" : months(d.experience_months) + " experience");
+      var next = d.interviews.filter(function (iv) { return !iv.decided && iv.status !== "Cancelled"; }).slice(-1)[0] || d.interviews[0];
+      setA("next_text", next ? next.round + " · " + formatDate(next.date, { weekday: "short", day: "numeric", month: "short" }) + ", " + next.start + " · " + next.mode : "");
+      var note = document.getElementById("access-note");
+      if (d.access_until && !d.is_hr) {
+        note.querySelector("span").textContent = "Your access to this candidate ends on " +
+          formatDate(d.access_until, { day: "numeric", month: "long", year: "numeric" }) + " (30 days after your last interview with them).";
+        note.hidden = false;
+      }
+      setA("ctet_text", "CTET: " + (d.ctet ? "Yes" : "No"));
+      setA("bed_text", "B.Ed.: " + (d.bed ? "Yes" : "No"));
+      var qb = document.getElementById("qual-rows");
+      qb.textContent = "";
+      d.qualifications.forEach(function (q) {
+        var tr = document.createElement("tr");
+        [q.level, q.qualification, q.board, q.year, q.result].forEach(function (v, i) { tr.appendChild(cell("td", text(v), i === 3 ? "num" : "")); });
+        qb.appendChild(tr);
+      });
+      setA("experience_total", d.is_fresher ? "Fresher" : "Total " + monthsLong(d.experience_months));
+      var eb = document.getElementById("exp-rows");
+      eb.textContent = "";
+      d.experience.forEach(function (e) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", text(e.designation)));
+        tr.appendChild(cell("td", text(e.organization)));
+        tr.appendChild(cell("td", monthText(e.from_month)));
+        tr.appendChild(cell("td", e.current ? "Current job" : monthText(e.to_month)));
+        eb.appendChild(tr);
+      });
+      document.getElementById("exp-table").hidden = !d.experience.length;
+      document.getElementById("exp-none").hidden = d.experience.length > 0;
+      var dl = document.getElementById("doc-list");
+      dl.textContent = "";
+      d.documents.forEach(function (doc) { dl.appendChild(docLink(doc)); });
+      document.getElementById("docs-none").hidden = d.documents.length > 0;
+      var col = document.getElementById("feedback-col");
+      col.textContent = "";
+      d.interviews.forEach(function (iv) { col.appendChild(feedbackCard(iv, d)); });
+      if (!d.interviews.length) col.appendChild(cell("p", "You are not on an interview panel for this candidate.", "muted small"));
+      document.getElementById("ivc").setAttribute("aria-busy", "false");
+    }
+
+    function load() {
+      return call("get_interview_candidate", { reference: reference }).then(render).catch(function () {
+        document.getElementById("load-error").hidden = false;
+      });
+    }
+    load();
+  }
+
+  var screens = { home: home, applications: applications, applicant: applicant, documents: viewerScreen,
+                  interviews: interviewsScreen, interview_candidate: interviewCandidate };
   var screen = document.body.getAttribute("data-screen");
   if (screens[screen]) screens[screen]();
 })();

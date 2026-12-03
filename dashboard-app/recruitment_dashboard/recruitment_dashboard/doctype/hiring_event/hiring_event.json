@@ -1,79 +1,79 @@
 {
-  "doctype": "DocType",
-  "name": "Hiring Event",
-  "module": "Recruitment Dashboard",
-  "description": "History of an application on the HR screen: stage changes, notes added, personal details revealed. Holds no personal details. Written only by recruitment_dashboard.hiring.api; no role has direct permissions.",
-  "autoname": "hash",
-  "track_changes": 0,
-  "in_create": 1,
-  "read_only": 1,
-  "sort_field": "creation",
-  "sort_order": "DESC",
-  "field_order": [
-    "applicant",
-    "event",
-    "from_stage",
-    "to_stage",
-    "reason",
-    "detail",
-    "user",
-    "ip_address"
-  ],
-  "fields": [
-    {
-      "fieldname": "applicant",
-      "fieldtype": "Link",
-      "label": "Applicant",
-      "options": "Job Applicant",
-      "reqd": 1,
-      "search_index": 1,
-      "in_list_view": 1
-    },
-    {
-      "fieldname": "event",
-      "fieldtype": "Select",
-      "label": "Event",
-      "options": "Stage changed\nNote added\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan",
-      "reqd": 1,
-      "in_list_view": 1
-    },
-    {
-      "fieldname": "from_stage",
-      "fieldtype": "Data",
-      "label": "From Stage"
-    },
-    {
-      "fieldname": "to_stage",
-      "fieldtype": "Data",
-      "label": "To Stage"
-    },
-    {
-      "fieldname": "reason",
-      "fieldtype": "Small Text",
-      "label": "Reason"
-    },
-    {
-      "fieldname": "detail",
-      "fieldtype": "Data",
-      "label": "Detail",
-      "description": "Slot or record version. Never a file name or personal detail."
-    },
-    {
-      "fieldname": "user",
-      "fieldtype": "Link",
-      "label": "User",
-      "options": "User",
-      "reqd": 1,
-      "in_list_view": 1
-    },
-    {
-      "fieldname": "ip_address",
-      "fieldtype": "Data",
-      "label": "IP Address"
-    }
-  ],
-  "permissions": [],
-  "actions": [],
-  "links": [],
-  "states": []
+ "doctype": "DocType",
+ "name": "Hiring Event",
+ "module": "Recruitment Dashboard",
+ "description": "History of an application on the HR screen: stage changes, notes added, personal details revealed. Holds no personal details. Written only by recruitment_dashboard.hiring.api; no role has direct permissions.",
+ "autoname": "hash",
+ "track_changes": 0,
+ "in_create": 1,
+ "read_only": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "applicant",
+  "event",
+  "from_stage",
+  "to_stage",
+  "reason",
+  "detail",
+  "user",
+  "ip_address"
+ ],
+ "fields": [
+  {
+   "fieldname": "applicant",
+   "fieldtype": "Link",
+   "label": "Applicant",
+   "options": "Job Applicant",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "event",
+   "fieldtype": "Select",
+   "label": "Event",
+   "options": "Stage changed\nNote added\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan\nInterview scheduled\nInterview changed\nInterview cancelled\nInterview feedback given\nInterview decided\nInterview invitation sent",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "from_stage",
+   "fieldtype": "Data",
+   "label": "From Stage"
+  },
+  {
+   "fieldname": "to_stage",
+   "fieldtype": "Data",
+   "label": "To Stage"
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason"
+  },
+  {
+   "fieldname": "detail",
+   "fieldtype": "Data",
+   "label": "Detail",
+   "description": "Slot or record version. Never a file name or personal detail."
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ip_address",
+   "fieldtype": "Data",
+   "label": "IP Address"
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": []
 }

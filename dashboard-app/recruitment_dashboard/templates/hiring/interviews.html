@@ -1,0 +1,122 @@
+{#- Interviews, from design/mockups/interviews.html. Filled by hiring.js from
+    list_interviews. HR Admin and HR Manager see the four tabs, decisions and the
+    schedule form; the Interviewer sees "My interviews" only. Every action is
+    checked again on the server (hiring/api.py). -#}
+    <div class="page-head">
+      <div>
+        <h1>{{ screen_label | e }}</h1>
+        <p id="iv-summary"></p>
+      </div>
+      {%- if can_manage %}
+      <div class="actions"><a class="btn btn-primary" href="#schedule" id="schedule-open">Schedule interview</a></div>
+      {%- endif %}
+    </div>
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>The interviews could not be loaded. Please refresh the page.</span>
+    </div>
+    <div class="notice info" id="iv-message" hidden role="status"><span></span></div>
+
+    <nav class="tabs" aria-label="Interview list" id="iv-tabs"></nav>
+
+    <section class="card" id="decision-box" aria-labelledby="h-dec" hidden>
+      <div class="card-head"><h2 id="h-dec">Waiting for your decision</h2></div>
+      <ul class="list" id="decision-list"></ul>
+    </section>
+
+    <section aria-label="Interviews" id="iv-days" aria-busy="true"></section>
+    <p class="muted" id="iv-none" hidden>No interviews here.</p>
+
+{%- if can_manage %}
+<!-- Dialog: schedule or change an interview -->
+<div class="modal" id="schedule" role="dialog" aria-modal="true" aria-labelledby="sch-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="sch-title">Schedule interview</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <form class="dialog-body" id="sch-form" onsubmit="return false">
+      <div class="field" id="sch-cand-field">
+        <label for="sch-cand">Candidate<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <select id="sch-cand"><option value="">Choose a candidate</option></select>
+        <span class="hint">Only shortlisted candidates, or candidates already in interviews, are listed.</span>
+      </div>
+      <p id="sch-cand-fixed" hidden><strong></strong></p>
+      <div class="row">
+        <div class="field">
+          <label for="sch-round">Round<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <select id="sch-round"></select>
+        </div>
+        <div class="field">
+          <label for="sch-mode">Type<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <select id="sch-mode"></select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="sch-date">Date<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <input id="sch-date" type="date">
+        </div>
+        <div class="field">
+          <label for="sch-start">Start<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <input id="sch-start" type="time" value="11:00">
+        </div>
+        <div class="field">
+          <label for="sch-end">End<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+          <input id="sch-end" type="time" value="11:45">
+        </div>
+      </div>
+      <fieldset class="field" style="border:0;padding:0">
+        <legend class="label" style="margin-bottom:6px">Interviewers<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></legend>
+        <div class="row" style="gap:0 12px" id="sch-panel"></div>
+      </fieldset>
+      <div class="field">
+        <label for="sch-place">Place or video link</label>
+        <input id="sch-place" type="text" maxlength="200">
+      </div>
+      <div class="field">
+        <span class="label">Reminders</span>
+        <label class="check"><input type="checkbox" id="sch-remind-day" checked> 1 day before</label>
+        <label class="check"><input type="checkbox" id="sch-remind-hour" checked> 1 hour before</label>
+      </div>
+      <label class="check"><input type="checkbox" id="sch-invite" checked> Email an invitation with a calendar file (.ics) to the candidate and interviewers</label>
+      <div class="notice info" style="margin-top:6px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+        <span>The email contains only the reference number, job role, date, time and place. No personal details or documents.</span>
+      </div>
+      <p class="small" id="sch-error" style="color:var(--accent-text)" role="alert"></p>
+    </form>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="sch-save">Schedule and send</button></div>
+  </div>
+</div>
+
+<!-- Dialog: cancel an interview -->
+<div class="modal" id="cancel-iv" role="dialog" aria-modal="true" aria-labelledby="can-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="can-title">Cancel this interview?</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <p id="can-text"></p>
+      <p class="small muted">Everyone invited gets an email that removes it from their calendar.</p>
+      <p class="small" id="can-error" style="color:var(--accent-text)" role="alert"></p>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Keep it</a><button type="button" class="btn btn-danger" id="can-confirm">Cancel interview</button></div>
+  </div>
+</div>
+
+<!-- Dialog: reject after an interview -->
+<div class="modal" id="decide-reject" role="dialog" aria-modal="true" aria-labelledby="dr-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="dr-title">Reject after the interview?</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="dr-reason">Reason<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <select id="dr-reason" data-reasons></select>
+      </div>
+      <div class="field">
+        <label for="dr-details">Details</label>
+        <textarea id="dr-details" maxlength="500"></textarea>
+        <span class="hint">Required when the reason is "Other". Seen by the HR team only, never by the applicant.</span>
+      </div>
+      <p class="small" id="dr-error" style="color:var(--accent-text)" role="alert"></p>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-danger" id="dr-confirm">Reject</button></div>
+  </div>
+</div>
+{%- endif %}

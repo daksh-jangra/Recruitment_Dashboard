@@ -2,7 +2,8 @@
     Filled by hiring.js from get_applicant. Sections the role may not see are
     never sent by the server; hiring.js removes their empty boxes.
     Documents open in the viewer (documents.html) after the virus scan.
-    Stage buttons: checkpoint 5. -#}
+    Stage buttons (checkpoint 5): the server sends the moves allowed for this
+    user from this stage (stage_options) and checks every move again. -#}
     <p class="small" style="margin-bottom:12px"><a href="/hiring/applications">← Applications</a></p>
 
     <div class="notice danger" id="load-error" hidden>
@@ -119,7 +120,15 @@
         <section class="card" aria-labelledby="h-stage">
           <div class="card-head"><h2 id="h-stage">Stage</h2><span class="stage" data-a="stage"></span></div>
           <p class="small muted" data-a="stage_text"></p>
-          <p class="small muted" style="margin:12px 0 0">Stage buttons (Shortlist, On hold, Reject) arrive in checkpoint 5.</p>
+          <div class="actions" style="margin-top:10px" id="stage-actions"></div>
+          <p class="small" id="stage-error" style="color:var(--accent-text)" role="alert"></p>
+          <p class="small muted" style="margin:12px 0 0" id="stage-hint" hidden>Only the moves allowed from this stage are shown.</p>
+        </section>
+
+        <section class="card" id="interviews" aria-labelledby="h-ivs" hidden>
+          <div class="card-head"><h2 id="h-ivs">Interviews</h2></div>
+          <ul class="list" id="iv-list"></ul>
+          <p class="muted small" id="iv-none" hidden>No interviews yet.</p>
         </section>
 
         <section class="card" id="notes" data-section="notes" aria-labelledby="h-notes">
@@ -154,5 +163,43 @@
       <p class="small" id="reveal-error" style="color:var(--accent-text)" role="alert"></p>
     </div>
     <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="reveal-confirm">Show details</button></div>
+  </div>
+</div>
+
+<!-- Dialog: move to a stage (Under review, Shortlist, Select, Offer sent, Joined, back from On hold) -->
+<div class="modal" id="move" role="dialog" aria-modal="true" aria-labelledby="mv-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="mv-title"></h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <p id="mv-text"></p>
+      <div class="field" id="mv-note-field">
+        <label for="mv-note" id="mv-note-label">Note (optional)</label>
+        <textarea id="mv-note" maxlength="500"></textarea>
+        <span class="hint">Seen by the HR team only. Do not write phone numbers here.</span>
+      </div>
+      <p class="small" id="mv-error" style="color:var(--accent-text)" role="alert"></p>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="mv-confirm"></button></div>
+  </div>
+</div>
+
+<!-- Dialog: Reject. A reason is required. -->
+<div class="modal" id="reject" role="dialog" aria-modal="true" aria-labelledby="rej-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="rej-title">Reject this applicant?</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="rej-reason">Reason<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <select id="rej-reason" data-reasons></select>
+      </div>
+      <div class="field">
+        <label for="rej-details">Details</label>
+        <textarea id="rej-details" maxlength="500"></textarea>
+        <span class="hint">Required when the reason is "Other". Seen by the HR team only, never by the applicant.</span>
+      </div>
+      <p class="small muted" id="rej-interviews" hidden>Their upcoming interviews will be cancelled, and everyone invited is told.</p>
+      <p class="small" id="rej-error" style="color:var(--accent-text)" role="alert"></p>
+    </div>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-danger" id="rej-confirm">Reject</button></div>
   </div>
 </div>

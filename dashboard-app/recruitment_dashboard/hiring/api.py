@@ -67,7 +67,7 @@ def get_home():
 
     received = "date(coalesce(received_at, creation))"
     stage_date = "date(coalesce(hr_stage_since, received_at, creation))"
-    live_interview = "docstatus < 2"
+    live_interview = "docstatus < 2 and coalesce(hr_cancelled, 0) = 0"
     FORM = "left(reference_number, 4) = 'SQF-'"  # only applications from the form
 
     details = {
@@ -97,7 +97,7 @@ def get_home():
         ),
         "feedback_waiting": _count(
             f"""select count(*) from `tabInterview`
-                where {live_interview} and status = 'Pending' and scheduled_on < %(today)s""",
+                where docstatus = 0 and coalesce(hr_cancelled, 0) = 0 and scheduled_on < %(today)s""",
             values,
         ),
         "rejected_this_week": _count(
@@ -133,7 +133,8 @@ def get_home():
     for iv in frappe.db.sql(
         f"""select i.from_time, i.to_time, i.interview_round, ja.applicant_name, ja.reference_number, ja.job_title
             from `tabInterview` i join `tabJob Applicant` ja on ja.name = i.job_applicant
-            where i.{live_interview} and left(ja.reference_number, 4) = 'SQF-' and i.scheduled_on = %(today)s
+            where i.docstatus < 2 and coalesce(i.hr_cancelled, 0) = 0
+              and left(ja.reference_number, 4) = 'SQF-' and i.scheduled_on = %(today)s
             order by i.from_time""",
         values,
         as_dict=True,
@@ -209,9 +210,15 @@ def get_applicant(reference=None):
     Read-only: opening a New application is recorded by mark_opened (POST),
     so the stage can never change through a GET request.
     """
+    from recruitment_dashboard.hiring import interviews, stages
+
     require_screen("applications")
     name = applicants.find_name(reference)
-    return applicants.applicant_view(name, _roles())
+    roles = _roles()
+    view = applicants.applicant_view(name, roles)
+    view["stage_options"] = stages.options(name, roles)
+    view["interviews"] = interviews.applicant_interviews(name, roles)
+    return view
 
 
 @frappe.whitelist(methods=["POST"])
@@ -258,7 +265,7 @@ def reveal_personal(reference=None):
 
 
 # Ten or more digits in a row (ignoring spaces and dashes) look like a phone number.
-_PHONE_LIKE = re.compile(r"(?:\d[\s-]?){10,}")
+_PHONE_LIKE = rules.PHONE_LIKE
 
 
 @frappe.whitelist(methods=["POST"])
@@ -329,9 +336,20 @@ def open_document(reference=None, slot=None, download=None):
     so other websites cannot load it in the background with the user's session."""
     from recruitment_dashboard.hiring import documents
 
-    require_screen("applications")
-    _require_any(rules.DOCUMENT_ROLES)
+    from recruitment_dashboard.hiring import interviews
+
+    if frappe.session.user == "Guest":
+        raise frappe.PermissionError("Not permitted.")
+    roles = _roles()
     name = applicants.find_name(reference)
+    if rules.has_any(roles, rules.DOCUMENT_ROLES):
+        require_screen("applications")
+    elif rules.INTERVIEWER in roles:
+        # Interviewer: CV and certificates of their own candidates, while access lasts.
+        if not interviews.can_open_interviewer_document(frappe.session.user, name, slot):
+            raise frappe.PermissionError("Not permitted.")
+    else:
+        raise frappe.PermissionError("Not permitted.")
     found = rules.slot_for_key(slot)
     if not found:
         raise frappe.DoesNotExistError("Document not found.")
@@ -411,3 +429,147 @@ def file_response_headers(response=None, request=None):
         "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; "
         "object-src 'self'; frame-ancestors 'self'"
     )
+
+
+# --- Stages and interviews (checkpoint 5) -------------------------------------
+
+
+def _interview(interview):
+    from recruitment_dashboard.hiring import interviews
+
+    return interviews.get(interview)
+
+
+def _form(*keys):
+    form = frappe.local.form_dict or {}
+    return {k: form.get(k) for k in keys}
+
+
+INTERVIEW_FORM = ("round", "mode", "date", "start", "end", "interviewers", "place",
+                  "remind_day", "remind_hour", "send_invite")
+
+
+@frappe.whitelist(methods=["POST"])
+def move_stage(reference=None, target=None, expected=None, reason=None, details=None):
+    """Stage button (HR Admin, HR Manager). The server checks the move is allowed
+    from the current stage, and refuses if someone else moved it meanwhile."""
+    from recruitment_dashboard.hiring import stages
+
+    require_screen("applicant")
+    _require_any(rules.STAGE_ROLES)
+    name = applicants.find_name(reference)
+    stage = stages.move(name, target, _roles(), expected=expected, reason=reason, details=details)
+    return {"stage": stage}
+
+
+@frappe.whitelist(methods=["GET"])
+def list_interviews():
+    """Interviews screen: HR tabs (HR Admin, Manager) or "My interviews" (Interviewer)."""
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    if rules.has_any(_roles(), rules.SCHEDULE_ROLES):
+        data = interviews.hr_lists()
+        data["mode"] = "hr"
+        data["reasons"] = list(rules.REJECT_REASONS)
+    else:
+        data = interviews.interviewer_list(frappe.session.user)
+        data["mode"] = "interviewer"
+    data["today"] = str(getdate(now_datetime()))
+    return data
+
+
+@frappe.whitelist(methods=["GET"])
+def schedule_options():
+    """Schedule form: candidates who may get an interview, their rounds, and the panel."""
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    _require_any(rules.SCHEDULE_ROLES)
+    rows = frappe.get_all(
+        applicants.DOCTYPE,
+        filters={"hr_stage": ["in", list(rules.SCHEDULABLE_STAGES)], "reference_number": ["like", "SQF-%"]},
+        fields=["name", "reference_number", "applicant_name", "job_title", "designation", "job_category", "hr_stage"],
+        order_by="applicant_name asc",
+        limit=500,
+    )
+    titles = dict(frappe.get_all("Job Opening", fields=["name", "job_title"], as_list=True))
+    return {
+        "candidates": [{
+            "reference": r.reference_number,
+            "applicant_name": r.applicant_name,
+            "job_title": titles.get(r.job_title) or r.designation or r.job_title,
+            "stage": r.hr_stage,
+            "rounds": list(rules.rounds_for_category(r.job_category)),
+        } for r in rows],
+        "panel": interviews.panel_users(),
+        "modes": list(rules.INTERVIEW_MODES),
+        "today": str(getdate(now_datetime())),
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def schedule_interview(reference=None, **_kwargs):
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    _require_any(rules.SCHEDULE_ROLES)
+    name = applicants.find_name(reference)
+    doc = interviews.schedule(name, _form(*INTERVIEW_FORM))
+    return {"interview": doc.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def change_interview(interview=None, **_kwargs):
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    _require_any(rules.SCHEDULE_ROLES)
+    doc = interviews.change(_interview(interview), _form(*INTERVIEW_FORM))
+    return {"interview": doc.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_interview(interview=None):
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    _require_any(rules.SCHEDULE_ROLES)
+    interviews.cancel(_interview(interview))
+    return {"cancelled": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def decide_interview(interview=None, decision=None, reason=None, details=None):
+    """Select / Next round / Reject after an interview (HR Admin, HR Manager)."""
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    _require_any(rules.DECIDE_ROLES)
+    label = interviews.decide(_interview(interview), decision, _roles(), reason=reason, details=details)
+    return {"decision": label}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_interview_candidate(reference=None):
+    """The limited candidate page for a panel member (applicant-interviewer mockup)."""
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interview_candidate")
+    name = applicants.find_name(reference)
+    try:
+        return interviews.candidate_view(name, frappe.session.user, _roles())
+    except frappe.PermissionError:
+        # Same answer as an unknown reference, so nobody learns who applied.
+        raise frappe.DoesNotExistError("Application not found.")
+
+
+@frappe.whitelist(methods=["POST"])
+def give_feedback(interview=None, ratings=None, result=None, comments=None):
+    """Feedback from a panel member: once, on or after the interview day."""
+    from recruitment_dashboard.hiring import interviews
+
+    require_screen("interviews")
+    _require_any(rules.PANEL_ROLES)
+    interviews.give_feedback(_interview(interview), frappe.session.user, ratings, result, comments)
+    return {"sent": True}

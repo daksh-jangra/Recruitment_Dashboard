@@ -17,7 +17,7 @@ permission_query_conditions = {
 
 # HR roles: no Desk access, home page /hiring, no document permissions.
 after_install = "recruitment_dashboard.hiring.setup.ensure_roles"
-after_migrate = ["recruitment_dashboard.hiring.setup.ensure_roles"]
+after_migrate = ["recruitment_dashboard.hiring.setup.after_migrate"]
 
 # HR accounts may only reach the HR screen and the sign-in pages.
 before_request = ["recruitment_dashboard.hiring.guard.before_request"]
@@ -36,7 +36,11 @@ web_include_css = ["/assets/recruitment_dashboard/hiring/login.css"]
 # applicant still waiting (also catches up if the scanner was down).
 scheduler_events = {
     "cron": {
-        "*/5 * * * *": ["recruitment_dashboard.hiring.documents.process_waiting"],
+        "*/5 * * * *": [
+            "recruitment_dashboard.hiring.documents.process_waiting",
+            # Our own interview reminders (HRMS's are switched off in HR Settings).
+            "recruitment_dashboard.hiring.interviews.send_reminders",
+        ],
     },
 }
 

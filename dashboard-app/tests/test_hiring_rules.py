@@ -195,7 +195,10 @@ class HooksAndFilesTests(unittest.TestCase):
 
     def test_guard_and_role_setup_are_hooked(self):
         self.assertIn("recruitment_dashboard.hiring.guard.before_request", self.hooks["before_request"])
-        self.assertIn("recruitment_dashboard.hiring.setup.ensure_roles", self.hooks["after_migrate"])
+        self.assertIn("recruitment_dashboard.hiring.setup.after_migrate", self.hooks["after_migrate"])
+        setup_py = (PACKAGE_ROOT / "hiring" / "setup.py").read_text()
+        self.assertIn("ensure_roles()", setup_py.split("def after_migrate")[1])
+        self.assertIn("recruitment_dashboard.hiring.interviews.send_reminders", self.hooks["scheduler_events"]["cron"]["*/5 * * * *"])
         self.assertEqual(self.hooks["after_install"], "recruitment_dashboard.hiring.setup.ensure_roles")
 
     def test_screen_lives_at_hiring_not_hr(self):
@@ -307,6 +310,118 @@ class DocumentRulesTest(unittest.TestCase):
                 continue  # fixed text chosen by the template
             self.assertIn("| e", expr, expr)
         self.assertNotIn("salary", html.replace("salary is left out", ""))
+
+
+
+class StageAndInterviewRulesTest(unittest.TestCase):
+    """Checkpoint 5: stage buttons, rounds, reasons, ratings, interviewer limits."""
+
+    def test_interviewer_candidate_route(self):
+        self.assertEqual(rules.screen_for_path("/hiring/interviews/SQF-261201-9PQX3T"), "interview_candidate")
+        self.assertEqual(rules.reference_from_path("/hiring/interviews/SQF-261201-9PQX3T"), "SQF-261201-9PQX3T")
+        for bad in ("/hiring/interviews/x", "/hiring/interviews/SQF-261201-9PQX3T/documents",
+                    "/hiring/interviews/sqf-261201-9pqx3t"):
+            self.assertIsNone(rules.screen_for_path(bad), bad)
+        self.assertEqual(rules.screen_for_path("/hiring/interviews"), "interviews")
+        self.assertEqual(rules.SCREEN_ACCESS["interview_candidate"], {ADMIN, MANAGER, INTERVIEWER})
+
+    def test_only_hr_admin_and_manager_move_stages(self):
+        for role in (INTERVIEWER, AUDITOR):
+            self.assertEqual(rules.allowed_moves("Under review", [role]), ())
+        self.assertEqual(rules.allowed_moves("Under review", [MANAGER]), ("Shortlisted", "Rejected", "On hold"))
+        self.assertEqual(rules.UNDO_REJECT_ROLES, {ADMIN})
+
+    def test_moves_never_skip_or_reach_interview_by_button(self):
+        order = list(rules.STAGES)
+        for stage, targets in rules.STAGE_MOVES.items():
+            self.assertNotIn("Interview", targets, stage)
+            for target in targets:
+                if target not in ("Rejected", "On hold"):
+                    self.assertEqual(order.index(target), order.index(stage) + 1 if stage != "Shortlisted" else None, (stage, target))
+        self.assertEqual(rules.STAGE_MOVES["Rejected"], ())
+        self.assertEqual(rules.STAGE_MOVES["Joined"], ())
+        self.assertEqual(set(rules.STAGE_MOVES), set(rules.STAGES))
+        self.assertEqual(set(rules.HRMS_STATUS), set(rules.STAGES))
+
+    def test_reasons(self):
+        self.assertEqual(rules.check_reason("Position filled", ""), None)
+        self.assertTrue(rules.check_reason("", ""))
+        self.assertTrue(rules.check_reason("Because", ""))
+        self.assertTrue(rules.check_reason("Other", "  "))
+        self.assertIsNone(rules.check_reason("Other", "Moved city"))
+        self.assertTrue(rules.check_reason("Other", "x" * 501))
+        self.assertTrue(rules.check_reason("Other", "ring 98765 43210"))
+
+    def test_ratings(self):
+        for good, value in (("1", 1), ("5", 5), (3, 3)):
+            self.assertEqual(rules.check_rating(good), value)
+        for bad in ("0", "6", "3.5", "", None, "four", "04", True, -1):
+            self.assertIsNone(rules.check_rating(bad), bad)
+
+    def test_rounds(self):
+        self.assertEqual(rules.rounds_for_category("academic"), ("Demo class", "Panel"))
+        self.assertEqual(rules.rounds_for_category("unknown"), ("Panel",))
+        for rounds in rules.ROUNDS_BY_CATEGORY.values():
+            for name in rounds:
+                self.assertIn(name, rules.ROUNDS)
+        for skills in rules.ROUNDS.values():
+            self.assertEqual(len(skills), 3)
+
+    def test_interviewer_sees_cv_and_certificates_only(self):
+        self.assertNotIn("photo", rules.INTERVIEWER_SLOTS)
+        self.assertNotIn("signature", rules.INTERVIEWER_SLOTS)
+        self.assertIn("cv", rules.INTERVIEWER_SLOTS)
+        self.assertLessEqual(rules.INTERVIEWER_SLOTS, set(rules.SLOT_BY_KEY))
+        self.assertEqual(rules.INTERVIEWER_ACCESS_DAYS, 30)
+
+
+class CalendarFileTest(unittest.TestCase):
+    """hiring/ics.py: RFC 5545 escaping, folding and UTC times."""
+
+    def setUp(self):
+        from datetime import datetime, timedelta, timezone
+
+        from recruitment_dashboard.hiring import ics
+
+        self.ics = ics
+        ist = timezone(timedelta(hours=5, minutes=30))
+        self.args = dict(uid="HR-INT-2026-0001@hr.localhost", sequence=2, method="REQUEST",
+                         start=datetime(2026, 12, 4, 11, 0, tzinfo=ist), end=datetime(2026, 12, 4, 11, 45, tzinfo=ist),
+                         stamp=datetime(2026, 12, 3, 9, 0, tzinfo=ist), summary="Interview: TGT, Science (SQF-1)",
+                         description="Round: Demo class\nPlace: Room 12; Block A", location="Room 12, Block A",
+                         organizer="hiring@example.test", attendee="a@example.test")
+
+    def test_request(self):
+        text = self.ics.build(**self.args)
+        self.assertTrue(text.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
+        self.assertNotIn("\n", text.replace("\r\n", ""))
+        self.assertIn("DTSTART:20261204T053000Z", text)
+        self.assertIn("DTEND:20261204T061500Z", text)
+        self.assertIn("SEQUENCE:2", text)
+        self.assertIn("METHOD:REQUEST", text)
+        self.assertIn("STATUS:CONFIRMED", text)
+        self.assertIn("SUMMARY:Interview: TGT\\, Science (SQF-1)", text)
+        self.assertIn("LOCATION:Room 12\\, Block A", text)
+        self.assertEqual(text.count("ATTENDEE"), 1)
+
+    def test_cancel(self):
+        text = self.ics.build(**dict(self.args, method="CANCEL"))
+        self.assertIn("METHOD:CANCEL", text)
+        self.assertIn("STATUS:CANCELLED", text)
+        with self.assertRaises(ValueError):
+            self.ics.build(**dict(self.args, method="PUBLISH"))
+
+    def test_fold_long_lines_without_splitting_characters(self):
+        line = "DESCRIPTION:" + "पाठ" * 40
+        folded = self.ics.fold(line)
+        for part in folded.split("\r\n"):
+            self.assertLessEqual(len(part.encode("utf-8")), 75)
+        self.assertEqual(folded.replace("\r\n ", ""), line)
+
+    def test_escape_cannot_inject_new_properties(self):
+        self.assertEqual(self.ics.escape("a\nATTENDEE:mailto:x@y"), "a\\nATTENDEE:mailto:x@y")
+        self.assertEqual(self.ics.escape("a;b,c\\"), "a\\;b\\,c\\\\")
 
 
 if __name__ == "__main__":
