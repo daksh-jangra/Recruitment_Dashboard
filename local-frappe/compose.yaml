@@ -39,6 +39,8 @@ x-ingest-user: &ingest_user
   RECRUITMENT_INGEST_USER: ${RECRUITMENT_INGEST_USER:?set in .env}
   # Virus scanner (clamd) on the internal network; see the clamav service.
   RECRUITMENT_CLAMAV_ADDRESS: clamav:3310
+  # Address applicants are told to write to (emails say "do not reply").
+  HIRING_CONTACT_EMAIL: ${HIRING_CONTACT_EMAIL:-hr@example.test}
 
 x-backend-defaults: &backend_defaults
   <<: [*app_image, *after_configurator]

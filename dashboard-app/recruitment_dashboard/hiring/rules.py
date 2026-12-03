@@ -294,7 +294,7 @@ def parse_list_args(args):
     q = text("q", MAX_SEARCH_LENGTH)
     job = text("job", 140)
     yes_no = {}
-    for key in ("ctet", "bed"):
+    for key in ("ctet", "bed", "talent"):
         value = text(key)
         if value not in ("", "yes", "no"):
             raise ValueError(key)
@@ -321,10 +321,45 @@ def parse_list_args(args):
     if not page.isdigit() or not 1 <= int(page) <= 10000:
         raise ValueError("page")
     return {
-        "stage": stage, "q": q, "job": job, "ctet": yes_no["ctet"], "bed": yes_no["bed"],
+        "stage": stage, "q": q, "job": job, "ctet": yes_no["ctet"], "bed": yes_no["bed"], "talent": yes_no["talent"],
         "exp_min": years["exp_min"], "exp_max": years["exp_max"], "applied": applied,
         "sort": sort, "order": order, "page": int(page),
     }
+
+
+# Saved filters (checkpoint 6): personal, at most this many per person.
+SAVED_FILTER_KEYS = ("stage", "q", "job", "ctet", "bed", "talent", "exp_min", "exp_max", "applied", "sort", "order")
+MAX_SAVED_FILTERS = 20
+MAX_FILTER_LABEL = 60
+
+
+def saved_filter_values(parsed):
+    """The parts of a validated list query worth saving (no page, no defaults)."""
+    out = {}
+    for key in SAVED_FILTER_KEYS:
+        value = parsed.get(key)
+        if value is None or value == "":
+            continue
+        if key == "stage" and value == "active":
+            continue
+        if key == "sort" and value == "applied":
+            continue
+        if key == "order" and value == ("desc" if parsed.get("sort") in ("applied", "experience") else "asc"):
+            continue
+        out[key] = str(value)
+    return out
+
+
+def check_filter_label(label):
+    """Error text for a saved filter's name, or None."""
+    label = (label or "").strip()
+    if not label:
+        return "Give the filter a name."
+    if len(label) > MAX_FILTER_LABEL:
+        return f"Please keep the name under {MAX_FILTER_LABEL} characters."
+    if PHONE_LIKE.search(label):
+        return "Please do not write phone numbers here."
+    return None
 
 
 # --- Documents and application records (checkpoint 4) -----------------------

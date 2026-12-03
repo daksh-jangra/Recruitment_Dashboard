@@ -114,6 +114,8 @@
         <textarea id="dr-details" maxlength="500"></textarea>
         <span class="hint">Required when the reason is "Other". Seen by the HR team only, never by the applicant.</span>
       </div>
+      <label class="check"><input type="checkbox" id="dr-email" checked> Send the applicant the standard "not selected" email</label>
+      <p class="small muted" style="margin-top:4px">It goes out after 2 hours, so undoing the rejection before then stops it. It never gives the reason.</p>
       <p class="small" id="dr-error" style="color:var(--accent-text)" role="alert"></p>
     </div>
     <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-danger" id="dr-confirm">Reject</button></div>

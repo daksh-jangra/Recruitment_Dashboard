@@ -259,7 +259,7 @@ def cancel(doc, note=None):
 DECISIONS = {"select": ("Cleared", "Selected"), "next": ("Cleared", "Next round"), "reject": ("Rejected", "Rejected")}
 
 
-def decide(doc, decision, roles, reason=None, details=None):
+def decide(doc, decision, roles, reason=None, details=None, send_email=False):
     """After the interview: Select, Next round or Reject (HR Admin, HR Manager)."""
     if decision not in DECISIONS:
         frappe.throw("Choose Select, Next round or Reject.", frappe.ValidationError)
@@ -287,7 +287,8 @@ def decide(doc, decision, roles, reason=None, details=None):
     if decision == "select":
         stages.move(name, "Selected", roles, expected="Interview")
     elif decision == "reject":
-        stages.move(name, "Rejected", roles, expected="Interview", reason=reason, details=details)
+        stages.move(name, "Rejected", roles, expected="Interview", reason=reason, details=details,
+                    send_email=send_email)
     return label
 
 
@@ -579,7 +580,9 @@ def _body(intro, lines, link=None):
     html = f"<p>{escape_html(intro)}</p><table>{rows}</table>"
     if link:
         html += f"<p><a href='{escape_html(link)}'>Open in Sequoia HR</a></p>"
-    return html + "<p style='color:#666;font-size:12px'>Sequoia HR. Please do not reply with personal documents.</p>"
+    from recruitment_dashboard.hiring import notify
+
+    return html + notify.footer_html()
 
 
 def send_calendar(doc, method, recipients):
@@ -628,10 +631,9 @@ def send_calendar(doc, method, recipients):
 
 
 def _flush_soon():
-    """Send queued emails right after this request commits, instead of waiting
-    for Frappe's 4-minute email run (frappe.email.queue.flush)."""
-    frappe.enqueue("frappe.email.queue.flush", queue="short", enqueue_after_commit=True,
-                   job_id=f"hiring-email-flush-{frappe.local.site}", deduplicate=True)
+    from recruitment_dashboard.hiring import notify
+
+    notify.flush_soon()
 
 
 def send_reminders():

@@ -1,0 +1,44 @@
+{
+  "doctype": "DocType",
+  "name": "Hiring Saved Filter",
+  "module": "Recruitment Dashboard",
+  "description": "One person's saved Applications-list filter (HR screen). Written only by recruitment_dashboard.hiring.api; no role has direct permissions.",
+  "autoname": "hash",
+  "track_changes": 0,
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "field_order": [
+    "user",
+    "label",
+    "filters"
+  ],
+  "fields": [
+    {
+      "fieldname": "user",
+      "fieldtype": "Link",
+      "label": "User",
+      "options": "User",
+      "reqd": 1,
+      "search_index": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "label",
+      "fieldtype": "Data",
+      "label": "Name",
+      "length": 60,
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "filters",
+      "fieldtype": "Small Text",
+      "label": "Filters (validated query values, JSON)",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "actions": [],
+  "links": [],
+  "states": []
+}

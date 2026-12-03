@@ -61,7 +61,9 @@ def options(name, roles):
     moves = list(rules.allowed_moves(stage, roles))
     out = {"stage": stage, "moves": moves, "back_to": None, "undo_to": None,
            "can_schedule": stage in rules.SCHEDULABLE_STAGES and rules.has_any(roles, rules.SCHEDULE_ROLES),
-           "reasons": list(rules.REJECT_REASONS)}
+           "reasons": list(rules.REJECT_REASONS),
+           # Moves that can send the standard email (tick box in the dialog).
+           "email_moves": [m for m in moves if m in ("Shortlisted", "Rejected", "Offer sent")]}
     if stage == "On hold" and rules.has_any(roles, rules.STAGE_ROLES):
         out["back_to"] = stage_before(name, "On hold")
     if stage == "Rejected" and rules.has_any(roles, rules.UNDO_REJECT_ROLES):
@@ -69,8 +71,14 @@ def options(name, roles):
     return out
 
 
-def move(name, target, roles, expected=None, reason=None, details=None):
-    """Move one applicant. Raises PermissionError (role) or ValidationError (rule)."""
+def move(name, target, roles, expected=None, reason=None, details=None, send_email=False):
+    """Move one applicant. Raises PermissionError (role) or ValidationError (rule).
+
+    send_email: HR ticked "send the standard email" (Shortlist, Reject, Offer
+    sent; checkpoint 6). The "not selected" email waits 2 hours and is
+    withdrawn if the rejection is undone in that time (hiring/notify.py)."""
+    from recruitment_dashboard.hiring import notify
+
     if not rules.has_any(roles, rules.STAGE_ROLES):
         raise frappe.PermissionError("Not permitted.")
     stage = current_stage(name, lock=True)
@@ -97,6 +105,7 @@ def move(name, target, roles, expected=None, reason=None, details=None):
             frappe.throw(error, frappe.ValidationError)
         to_stage = stage_before(name, "Rejected")
         set_stage(name, stage, to_stage, reason=details, detail="rejection undone")
+        notify.withdraw_held(name)
         return to_stage
 
     if target not in rules.allowed_moves(stage, roles):
@@ -109,6 +118,8 @@ def move(name, target, roles, expected=None, reason=None, details=None):
         text = reason + (f": {details}" if details else "")
         set_stage(name, stage, target, reason=text)
         _cancel_open_interviews(name)
+        if send_email:
+            notify.send_for_stage(name, target)
         return target
 
     if details:
@@ -116,6 +127,8 @@ def move(name, target, roles, expected=None, reason=None, details=None):
         if error:
             frappe.throw(error, frappe.ValidationError)
     set_stage(name, stage, target, reason=details or None)
+    if send_email:
+        notify.send_for_stage(name, target)
     return target
 
 

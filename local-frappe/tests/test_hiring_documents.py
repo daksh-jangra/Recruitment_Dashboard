@@ -71,9 +71,18 @@ def remove(email):
     frappe.db.commit()
 
 remove(P['email'])
+ref = 'SQF-' + datetime.now().strftime('%y%m%d') + '-DT0001'
+# Interviews left on this reference (for example fake screenshot data) would
+# make the interview taker one of its panel and so allowed to open its CV.
+for iv in frappe.get_all('Interview', filters={'job_applicant': ref}, pluck='name'):
+    for fb in frappe.get_all('Interview Feedback', filters={'interview': iv}, pluck='name'):
+        frappe.db.delete('Skill Assessment', {'parent': fb})
+        frappe.db.delete('Interview Feedback', fb)
+    frappe.db.delete('Interview Detail', {'parent': iv})
+    frappe.db.delete('Interview', iv)
+frappe.db.commit()
 base = frappe.get_doc('Job Applicant', {'email_id': 'seed.03@example.test'})
 doc = frappe.copy_doc(base)
-ref = 'SQF-' + datetime.now().strftime('%y%m%d') + '-DT0001'
 doc.email_id = P['email']
 doc.reference_number = ref
 doc.applicant_name = 'Docs Testperson (fake)'

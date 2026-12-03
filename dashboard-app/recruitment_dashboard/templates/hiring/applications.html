@@ -1,11 +1,16 @@
 {#- Applications list, from design/mockups/applications.html.
     Rows, tab counts and the job list are filled by hiring.js from
     list_applications (non-sensitive columns only).
-    Saved filters arrive in checkpoint 6. -#}
+    Saved filters (checkpoint 6) are personal: list_saved_filters, save_filter
+    and delete_filter only ever touch the signed-in person's own filters. -#}
     <div class="page-head">
       <div>
         <h1>Applications</h1>
         <p><span data-list="total">-</span> applications · personal details such as date of birth and mobile are never shown in this list</p>
+      </div>
+      <div class="actions">
+        <label class="sr-only" for="saved">Saved filters</label>
+        <select id="saved" style="width:auto"><option value="">Saved filters…</option></select>
       </div>
     </div>
 
@@ -43,6 +48,10 @@
           </div>
         </div>
         <div class="field">
+          <label for="talent">Talent pool</label>
+          <select id="talent" name="talent"><option value="">Any</option><option value="yes">Agreed to be kept on file</option><option value="no">Not agreed</option></select>
+        </div>
+        <div class="field">
           <label for="applied">Applied</label>
           <select id="applied" name="applied"><option value="">Any time</option><option value="today">Today</option><option value="week">This week</option><option value="30days">Last 30 days</option></select>
         </div>
@@ -52,6 +61,7 @@
           <span id="pills" class="actions"></span>
           <button type="button" id="clear-all" class="btn btn-ghost btn-sm" style="color:var(--accent-text)" hidden>Clear all</button>
         </div>
+        <a class="btn btn-sm" href="#save-filter" id="save-open">Save this filter</a>
       </div>
     </section>
 
@@ -79,3 +89,24 @@
       <span id="showing"></span>
       <span class="actions"><button type="button" class="btn btn-sm" id="prev">Previous</button><button type="button" class="btn btn-sm" id="next">Next</button></span>
     </div>
+
+<!-- Dialog: save the current filter, and delete saved ones. -->
+<div class="modal" id="save-filter" role="dialog" aria-modal="true" aria-labelledby="save-title">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="save-title">Save this filter</h2><a class="close" href="#" aria-label="Close">×</a></div>
+    <form class="dialog-body" id="save-form" onsubmit="return false">
+      <div class="field">
+        <label for="fname">Name<span class="req" aria-hidden="true">*</span><span class="sr-only">(required)</span></label>
+        <input id="fname" type="text" maxlength="60" autocomplete="off">
+        <span class="hint">Saving with the name of an existing filter replaces it.</span>
+      </div>
+      <p class="small muted"><span id="save-summary"></span> Only you see your saved filters (up to 20).</p>
+      <div id="saved-manage" hidden>
+        <p class="small" style="font-weight:700;margin:12px 0 6px">Your saved filters</p>
+        <ul class="list" id="saved-list"></ul>
+      </div>
+      <p class="small" id="save-error" style="color:var(--accent-text)" role="alert"></p>
+    </form>
+    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="save-confirm">Save filter</button></div>
+  </div>
+</div>
