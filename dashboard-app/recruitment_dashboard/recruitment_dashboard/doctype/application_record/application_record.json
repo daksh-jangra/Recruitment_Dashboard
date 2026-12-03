@@ -1,0 +1,30 @@
+{
+  "doctype": "DocType",
+  "name": "Application Record",
+  "module": "Recruitment Dashboard",
+  "description": "A4 PDF record of an application (personal details masked). Each version is kept; regenerating creates a new version and never changes an old one. Written only by recruitment_dashboard.hiring.documents; no role has direct permissions.",
+  "autoname": "hash",
+  "track_changes": 0,
+  "field_order": [
+    "applicant",
+    "version",
+    "template_version",
+    "sha256",
+    "file_url",
+    "size",
+    "created_by"
+  ],
+  "fields": [
+    {"fieldname": "applicant", "fieldtype": "Link", "label": "Applicant", "options": "Job Applicant", "reqd": 1, "search_index": 1, "in_list_view": 1},
+    {"fieldname": "version", "fieldtype": "Int", "label": "Version", "reqd": 1, "in_list_view": 1},
+    {"fieldname": "template_version", "fieldtype": "Data", "label": "Template Version", "reqd": 1},
+    {"fieldname": "sha256", "fieldtype": "Data", "label": "SHA-256", "reqd": 1, "length": 64},
+    {"fieldname": "file_url", "fieldtype": "Data", "label": "File URL", "reqd": 1},
+    {"fieldname": "size", "fieldtype": "Int", "label": "Size (bytes)"},
+    {"fieldname": "created_by", "fieldtype": "Link", "label": "Created By", "options": "User", "reqd": 1}
+  ],
+  "permissions": [],
+  "actions": [],
+  "links": [],
+  "states": []
+}

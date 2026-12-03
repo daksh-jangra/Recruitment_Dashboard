@@ -180,7 +180,10 @@ def test_contract():
         """
 name = frappe.db.get_value('Job Applicant', {'submission_uuid': P['u']}, 'name')
 doc = frappe.get_doc('Job Applicant', name)
-files = frappe.get_all('File', filters={'attached_to_doctype': 'Job Applicant', 'attached_to_name': name},
+# Uploaded files only: the application record PDF (checkpoint 4, made by a
+# background job after the scan) is attached to the applicant without a field.
+files = frappe.get_all('File', filters={'attached_to_doctype': 'Job Applicant', 'attached_to_name': name,
+                                        'attached_to_field': ['is', 'set']},
                        fields=['file_url', 'is_private', 'file_name', 'attached_to_field'])
 result = {'name': name, 'ref': doc.reference_number, 'files': files, 'email': doc.email_id,
           'cv': doc.resume_attachment, 'photo': doc.applicant_photo, 'sig': doc.declaration_signature,
@@ -460,7 +463,10 @@ def test_rate_limit():
 
 
 def count_private_files():
-    return site("import glob\nresult = len(glob.glob(frappe.get_site_path('private', 'files', '*')))")
+    # Uploaded files only. Record PDFs ("-record-vN.pdf") are written by the
+    # background job for other applications while this test runs.
+    return site("import glob\nresult = len([f for f in glob.glob(frappe.get_site_path('private', 'files', '*'))"
+                " if '-record-v' not in f])")
 
 
 def test_rollback_on_file_failure():

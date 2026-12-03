@@ -154,14 +154,23 @@ def applicants(uuid):
 
 
 def stored_files(name):
-    """sha256 of every File attached to the applicant, and whether all are private."""
+    """sha256 of every uploaded File attached to the applicant, and whether all are private.
+
+    Leaves out the application record PDF (no attached field; checkpoint 4).
+    `cleaned` lists files the virus-scan job re-saved without photo metadata
+    (Hiring Document.metadata_removed), whose bytes change by design."""
     return site(
         "rows = frappe.get_all('File', filters={'attached_to_doctype': 'Job Applicant',"
-        " 'attached_to_name': P['n']}, fields=['name', 'is_private'])\n"
+        " 'attached_to_name': P['n'], 'attached_to_field': ['is', 'set']},"
+        " fields=['name', 'is_private', 'file_url'])\n"
+        "cleaned_urls = set(frappe.get_all('Hiring Document', filters={'applicant': P['n'], 'metadata_removed': 1},"
+        " pluck='file_url'))\n"
         "def raw(n):\n"
         "    with open(frappe.get_doc('File', n).get_full_path(), 'rb') as f:\n"
         "        return f.read()\n"
-        "result = {'sha256': sorted(hashlib.sha256(raw(r.name)).hexdigest() for r in rows),"
+        "kept = [r for r in rows if r.file_url not in cleaned_urls]\n"
+        "result = {'sha256': sorted(hashlib.sha256(raw(r.name)).hexdigest() for r in kept),"
+        " 'cleaned': len(rows) - len(kept),"
         " 'all_private': all(r.is_private for r in rows), 'count': len(rows)}",
         n=name,
     )
@@ -194,8 +203,11 @@ def check_delivered(label, sub, email):
     record(f"{label}: received time recorded", bool(row["received_at"]))
     files = stored_files(row["name"])
     want = sorted(f["sha256"] for f in sub["files"])
-    record(f"{label}: all {len(want)} files arrived byte for byte (SHA-256 match)", files["sha256"] == want,
-           f"dashboard {files['count']} files")
+    # Files not re-saved by the scan job must match exactly; photos it cleaned
+    # of camera/location details differ by design (phase 3, checkpoint 4).
+    exact = files["count"] == len(want) and all(h in want for h in files["sha256"])
+    record(f"{label}: all {len(want)} files arrived (SHA-256 match, except {files['cleaned']} photo(s) re-saved without metadata)",
+           exact, f"dashboard {files['count']} files")
     record(f"{label}: all files are private", files["all_private"])
 
 

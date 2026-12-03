@@ -334,6 +334,11 @@ def _ingest(request):
     def create():
         applicant = _create_applicant(payload)
         _save_files(applicant, files, written)
+        # Virus scan and the application record run in a background job that
+        # starts only after this request commits (hiring/documents.py).
+        from recruitment_dashboard.hiring.documents import queue_applicant
+
+        queue_applicant(applicant.name)
         return {"submission_uuid": payload["submission_uuid"], "reference": applicant.name}
 
     try:

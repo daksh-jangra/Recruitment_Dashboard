@@ -18,6 +18,9 @@
 {%- endif -%}
 {%- endmacro %}
 <body data-screen="{{ screen | e }}" data-first-name="{{ first_name | e }}"{% if reference %} data-reference="{{ reference | e }}"{% endif %}>
+{%- if screen == "documents" %}
+{% include "templates/hiring/documents.html" %}
+{%- else %}
 <div class="app">
   <aside class="side">
     <a class="brand" href="/hiring"><span class="brand-mark" aria-hidden="true">S</span><span class="brand-name">Sequoia HR<small>Job applications</small></span></a>
@@ -47,6 +50,7 @@
     {%- endif %}
   </main>
 </div>
+{%- endif %}
 <script>window.frappe = window.frappe || {};</script>
 <!-- csrf_token -->
 <script src="/assets/recruitment_dashboard/hiring/hiring.js?v={{ asset_version | e }}"></script>

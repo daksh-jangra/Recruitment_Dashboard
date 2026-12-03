@@ -1,0 +1,46 @@
+{#- Document viewer, from design/mockups/document.html. Full-page layout
+    without the side menu. Filled by hiring.js from get_documents.
+    PDFs are shown by the browser's own PDF viewer in a frame and images as
+    images; both come from open_document / open_record, which check the role,
+    refuse files that have not passed the virus scan and record every view.
+    The Auditor gets only the masked application record. -#}
+<div class="viewer-app">
+  <header class="viewer-top">
+    <div class="actions">
+      <a class="btn btn-sm" href="/hiring/applications/{{ reference | e }}">← Back to applicant</a>
+      <div>
+        <strong id="v-title">Documents</strong>
+        <span class="muted small"> · <span id="v-name"></span> · <span class="mono">{{ reference | e }}</span></span>
+      </div>
+    </div>
+    <div class="actions">
+      <span class="small muted">Views and downloads are recorded</span>
+      <a class="btn btn-sm" id="v-download" href="#" hidden>Download</a>
+    </div>
+  </header>
+
+  <div class="viewer-body">
+    <nav class="viewer-files" aria-label="Documents for this applicant" id="v-files"></nav>
+
+    <div class="viewer-stage" aria-label="Document preview" id="v-stage">
+      <p class="viewer-empty" id="v-empty">Choose a document on the left.</p>
+    </div>
+
+    <aside class="viewer-info" aria-label="File details">
+      <h2 style="margin-bottom:10px">File details</h2>
+      <dl class="kv" style="grid-template-columns:1fr;gap:2px 0" id="v-info"></dl>
+      <div class="notice info" style="margin-top:8px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+        <span>The applicant's original file name is not kept. Downloads are named by the reference, for example <span class="mono">{{ reference | e }}-cv.pdf</span>.</span>
+      </div>
+      <div id="v-regen" hidden style="margin-top:14px">
+        <button type="button" class="btn btn-sm" id="v-regen-btn">Create new record version</button>
+        <p class="small muted" style="margin:6px 0 0">Earlier versions are kept unchanged.</p>
+        <p class="small" id="v-regen-error" style="color:var(--accent-text)" role="alert"></p>
+      </div>
+    </aside>
+  </div>
+  <div class="notice danger" id="load-error" hidden style="margin:12px">
+    <span>The documents could not be loaded. Please refresh the page.</span>
+  </div>
+</div>

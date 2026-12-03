@@ -1,0 +1,84 @@
+<!doctype html>
+{#- Application record PDF (template record-v1), rendered by
+    hiring/documents.py create_record and printed by wkhtmltopdf with
+    JavaScript and local file access switched off (frappe.utils.pdf.get_pdf).
+    Every value is escaped with |e. Personal details arrive already masked;
+    salary is left out (the Auditor may open this record). -#}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Application record {{ reference | e }}</title>
+<style>
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10.5pt; color: #121212; }
+  h1 { font-size: 17pt; margin: 0 0 2px; }
+  h2 { font-size: 11.5pt; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #bbb; }
+  .meta { color: #555; font-size: 9.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid #e3e3e3; }
+  th { font-size: 9pt; color: #555; font-weight: bold; }
+  table.kv th { width: 34%; }
+  .mono { font-family: "DejaVu Sans Mono", monospace; }
+  .decl { background: #f4f4f2; border-left: 3px solid #999; padding: 8px 10px; white-space: pre-line; }
+  .sig { max-height: 70px; max-width: 260px; }
+  .foot { margin-top: 22px; font-size: 8.5pt; color: #666; }
+  tr { page-break-inside: avoid; }
+</style>
+</head>
+<body>
+  <h1>Application record</h1>
+  <div class="meta">
+    Reference <span class="mono">{{ reference | e }}</span> · Version {{ version | e }} · Template {{ template_version | e }}<br>
+    Created {{ generated_at | e }} by {{ generated_by | e }} · Sequoia HR (fake local data)
+  </div>
+
+  <h2>Candidate</h2>
+  <table class="kv">
+    <tr><th>Full name</th><td>{{ applicant_name | e }}</td></tr>
+    <tr><th>Email</th><td>{{ email | e }}</td></tr>
+    <tr><th>Position</th><td>{{ job_title | e }}{% if category %} · {{ category | e }}{% endif %}</td></tr>
+    <tr><th>Date of birth</th><td>{{ masked.date_of_birth | e }}</td></tr>
+    <tr><th>Mobile</th><td>{{ masked.mobile | e }}</td></tr>
+    <tr><th>Father's / Husband's name</th><td>{{ masked.father_husband_name | e }}</td></tr>
+    <tr><th>Address</th><td>{{ masked.address | e }}</td></tr>
+    <tr><th>Talent pool</th><td>{{ "Agreed to be kept on file for 12 months" if talent_pool_consent else "Not agreed" }}</td></tr>
+  </table>
+  <p class="meta">Personal details are masked in this record. Authorised HR staff see them in the HR screen.</p>
+
+  <h2>Qualifications</h2>
+  <table>
+    <tr><th>Level</th><th>Qualification</th><th>Board / institute</th><th>Year</th><th>Result</th><th>Subjects</th></tr>
+    {%- for q in qualifications %}
+    <tr><td>{{ q.level | e }}</td><td>{{ q.qualification | e }}</td><td>{{ (q.board or "-") | e }}</td><td>{{ q.year | e }}</td><td>{{ (q.result or "-") | e }}</td><td>{{ (q.subjects or "-") | e }}</td></tr>
+    {%- endfor %}
+  </table>
+
+  <h2>Experience</h2>
+  {%- if is_fresher or not experiences %}
+  <p>Fresher: no work experience.</p>
+  {%- else %}
+  <p class="meta">Total {{ (experience_months // 12) | e }} years {{ (experience_months % 12) | e }} months</p>
+  <table>
+    <tr><th>Designation</th><th>Organisation</th><th>Post held</th><th>From</th><th>To</th><th>Months</th></tr>
+    {%- for e in experiences %}
+    <tr><td>{{ (e.designation or "-") | e }}</td><td>{{ (e.organization or "-") | e }}</td><td>{{ (e.post_held or "-") | e }}</td><td>{{ (e.from_month or "-") | e }}</td><td>{{ (e.to_month or "-") | e }}</td><td>{{ e.total_months | e }}</td></tr>
+    {%- endfor %}
+  </table>
+  {%- endif %}
+
+  <h2>Declaration</h2>
+  <p class="meta">Text version {{ (declaration.version or "-") | e }}</p>
+  <div class="decl">{{ (declaration.text or "") | e }}</div>
+  <table class="kv" style="margin-top:8px">
+    <tr><th>Accepted</th><td>{{ "Yes" if declaration.accepted else "No" }}</td></tr>
+    <tr><th>Typed name</th><td>{{ (declaration.typed_name or "-") | e }}</td></tr>
+    <tr><th>Signature</th><td>
+      {%- if declaration.signature %}<img class="sig" src="{{ declaration.signature | e }}" alt="Signature">
+      {%- elif declaration.signature_provided %}Provided (not shown: it did not pass the virus scan)
+      {%- else %}Not provided{% endif %}</td></tr>
+    <tr><th>Submitted</th><td>{{ submitted_at | e }}</td></tr>
+  </table>
+
+  <p class="foot">This record is stored privately with a SHA-256 fingerprint, shown in the HR screen.
+  A new version can be created; earlier versions are never changed.</p>
+</body>
+</html>

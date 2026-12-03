@@ -440,6 +440,25 @@
     document.querySelectorAll('[data-a="' + key + '"]').forEach(function (el) { el.textContent = text(value); });
   }
 
+  function fileSize(n) {
+    if (!n) return "";
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  }
+
+  var SCAN_TEXT = { Pending: ["Scanning…", "wait"], Clean: ["Clean", "ok"], Quarantined: ["Held by virus scan", "bad"] };
+  function scanBadge(status) {
+    var t = SCAN_TEXT[status] || [text(status), ""];
+    return cell("span", t[0], "scan " + t[1]);
+  }
+
+  function regenerate(button, errorBox, after) {
+    errorBox.textContent = "";
+    button.disabled = true;
+    call("regenerate_record", { reference: document.body.getAttribute("data-reference") }, "POST").then(after).catch(function (err) {
+      errorBox.textContent = err.userMessage || "A new version could not be created. Please try again.";
+    }).then(function () { button.disabled = false; });
+  }
+
   function applicant() {
     var reference = document.body.getAttribute("data-reference");
 
@@ -511,20 +530,30 @@
 
       if (d.documents) {
         var list = document.getElementById("doc-list");
+        var viewer = "/hiring/applications/" + encodeURIComponent(reference) + "/documents";
+        list.textContent = "";
         d.documents.forEach(function (doc) {
-          var item = cell("span", "", "doc");
-          item.setAttribute("aria-disabled", "true");
-          var isImg = doc.type === "JPG" || doc.type === "JPEG" || doc.type === "PNG";
-          item.appendChild(cell("span", doc.type, "ico " + (doc.type === "PDF" ? "pdf" : isImg ? "img" : "")));
+          // HR Admin and Manager open clean files in the viewer; others see the list only.
+          var item = cell(doc.can_open ? "a" : "span", "", "doc" + (doc.status === "Quarantined" ? " quarantined" : ""));
+          if (doc.can_open) item.href = viewer + "?open=" + encodeURIComponent(doc.slot);
+          else item.setAttribute("aria-disabled", "true");
+          item.appendChild(cell("span", doc.type, "ico " + (doc.type === "PDF" ? "pdf" : (doc.type === "JPG" || doc.type === "PNG") ? "img" : "")));
           var wrap = document.createElement("span");
           wrap.appendChild(cell("span", doc.label, "t"));
-          var size = doc.size ? (doc.size >= 1048576 ? (doc.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(doc.size / 1024)) + " KB") : "";
-          var detail = [size, doc.same_as ? "same file as " + doc.same_as : ""].filter(Boolean).join(" · ");
-          wrap.appendChild(cell("span", detail || " ", "s"));
+          var detail = [fileSize(doc.size), doc.same_as ? "same file as " + doc.same_as : ""].filter(Boolean).join(" · ");
+          var line = cell("span", detail ? detail + " · " : "", "s");
+          line.appendChild(scanBadge(doc.status));
+          wrap.appendChild(line);
           item.appendChild(wrap);
           list.appendChild(item);
         });
         document.getElementById("docs-none").hidden = d.documents.length > 0;
+        var pending = d.documents.some(function (doc) { return doc.status === "Pending"; });
+        document.getElementById("docs-note").textContent = pending
+          ? "Files are opened only after the virus scan." : (d.can_open_documents ? "Opening a file is recorded" : "");
+        renderRecords(d, viewer);
+        // Refresh while the virus scan is still running (up to 2 minutes).
+        if (pending && polls < 24) { polls += 1; window.setTimeout(load, 5000); }
       }
 
       if (d.declaration) {
@@ -534,7 +563,18 @@
         acc.textContent = d.declaration.accepted ? "Yes" : "No";
         acc.className = d.declaration.accepted ? "yes" : "no";
         setA("declaration.typed_name", d.declaration.typed_name);
-        setA("signature_text", d.declaration.signature_provided ? "Provided on the form (shown with documents in checkpoint 4)" : "Not provided");
+        var sig = document.querySelector('[data-a="signature_text"]');
+        sig.textContent = "";
+        if (!d.declaration.signature_provided) sig.textContent = "Not provided";
+        else if (d.declaration.signature_can_open) {
+          sig.appendChild(document.createTextNode("Provided · "));
+          var view = cell("a", "View signature");
+          view.href = "/hiring/applications/" + encodeURIComponent(reference) + "/documents?open=signature";
+          sig.appendChild(view);
+        } else {
+          sig.appendChild(document.createTextNode("Provided "));
+          if (d.declaration.signature_status) sig.appendChild(scanBadge(d.declaration.signature_status));
+        }
         setA("submitted_text", when(d.declaration.submitted_at, true));
       }
 
@@ -565,6 +605,7 @@
             li.appendChild(cell("strong", text(h.to_stage)));
           } else {
             li.textContent = h.event === "Received" ? "Received from the website" : h.event;
+            if (h.detail) li.appendChild(cell("span", " · " + h.detail, "muted"));
           }
           li.appendChild(cell("span", text(h.by) + " · " + when(h.at), "when"));
           hl.appendChild(li);
@@ -572,6 +613,31 @@
       }
       document.getElementById("applicant").setAttribute("aria-busy", "false");
     }
+
+    var polls = 0;
+
+    function renderRecords(d, viewer) {
+      var box = document.getElementById("record-box");
+      if (!d.records) { box.hidden = true; return; }
+      box.hidden = false;
+      var ul = document.getElementById("record-list");
+      ul.textContent = "";
+      d.records.forEach(function (r) {
+        var li = document.createElement("li");
+        var a = cell("a", "Application record v" + r.version + " (PDF)");
+        a.href = viewer + "?open=record-" + r.version;
+        li.appendChild(a);
+        li.appendChild(cell("span", " · " + when(r.created_at, true) + " · " + fileSize(r.size), "small muted"));
+        ul.appendChild(li);
+      });
+      document.getElementById("record-none").hidden = d.records.length > 0;
+      document.getElementById("record-regen").hidden = !d.can_regenerate;
+    }
+
+    var regen = document.getElementById("record-regen-btn");
+    if (regen) regen.addEventListener("click", function () {
+      regenerate(regen, document.getElementById("record-regen-error"), load);
+    });
 
     function load() {
       return call("get_applicant", { reference: reference }).then(render).catch(function () {
@@ -625,7 +691,151 @@
     call("mark_opened", { reference: reference }, "POST").catch(function () {}).then(load);
   }
 
-  var screens = { home: home, applications: applications, applicant: applicant };
+  // ----- Document viewer (/hiring/applications/<reference>/documents) -----
+
+  function viewerScreen() {
+    var reference = document.body.getAttribute("data-reference");
+    var base = "/api/method/recruitment_dashboard.hiring.api.";
+    var data = null;
+    var polls = 0;
+
+    function fileUrl(key, download) {
+      var q = { reference: reference };
+      var method = "open_document";
+      if (key.indexOf("record-") === 0) { method = "open_record"; q.version = key.slice(7); }
+      else q.slot = key;
+      if (download) q.download = "1";
+      return base + method + "?" + new URLSearchParams(q).toString();
+    }
+
+    function items() {
+      var out = [];
+      (data.documents || []).forEach(function (doc) { out.push({ key: doc.slot, label: doc.label, doc: doc, open: doc.can_open }); });
+      data.records.forEach(function (r) { out.push({ key: "record-" + r.version, label: "Application record v" + r.version + " (PDF)", record: r, open: true }); });
+      return out;
+    }
+
+    function info(rows) {
+      var dl = document.getElementById("v-info");
+      dl.textContent = "";
+      rows.forEach(function (row) {
+        dl.appendChild(cell("dt", row[0]));
+        var dd = cell("dd", row[1] instanceof Node ? "" : text(row[1]), row[2] || "");
+        if (row[1] instanceof Node) dd.appendChild(row[1]);
+        dl.appendChild(dd);
+      });
+    }
+
+    function show(key) {
+      var all = items();
+      var item = all.filter(function (i) { return i.key === key && i.open; })[0];
+      document.querySelectorAll("#v-files a").forEach(function (a) {
+        if (a.getAttribute("data-key") === key && item) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      });
+      var stage = document.getElementById("v-stage");
+      var download = document.getElementById("v-download");
+      stage.textContent = "";
+      if (!item) {
+        var msg = all.length ? "Choose a document on the left." : "No documents yet.";
+        if (data.documents === null) msg = all.length ? "Choose the application record on the left. Uploaded documents are not shown to auditors." : "No application record yet.";
+        stage.appendChild(cell("p", msg, "viewer-empty"));
+        download.hidden = true;
+        document.getElementById("v-title").textContent = "Documents";
+        info([]);
+        return;
+      }
+      window.history.replaceState(null, "", window.location.pathname + "?open=" + encodeURIComponent(key));
+      document.getElementById("v-title").textContent = item.label;
+      download.href = fileUrl(key, true);
+      download.hidden = false;
+      var type = item.record ? "PDF" : item.doc.type;
+      if (type === "PDF") {
+        var frame = document.createElement("iframe");
+        frame.className = "viewer-frame";
+        frame.title = item.label;
+        frame.src = fileUrl(key, false);
+        stage.appendChild(frame);
+      } else {
+        var img = document.createElement("img");
+        img.className = "viewer-image";
+        img.alt = item.label;
+        img.src = fileUrl(key, false);
+        stage.appendChild(img);
+      }
+      if (item.record) {
+        var r = item.record;
+        info([["Type", "PDF, A4"], ["Size", fileSize(r.size)], ["Version", "v" + r.version + " · template " + r.template_version],
+              ["Created", when(r.created_at, true)], ["Fingerprint (SHA-256)", r.sha256, "mono fp"],
+              ["Personal details", "Masked in this record"]]);
+      } else {
+        var d = item.doc;
+        var rows = [["Type", d.type], ["Size", fileSize(d.size)], ["Virus scan", scanBadge(d.status)]];
+        if (d.type !== "PDF") rows.push(["Photo details (location, camera)", d.metadata_removed ? "Removed" : "Not removed"]);
+        if (d.same_as) rows.push(["Same file as", d.same_as]);
+        info(rows);
+      }
+    }
+
+    function render(d) {
+      data = d;
+      document.getElementById("v-name").textContent = text(d.applicant_name);
+      var nav = document.getElementById("v-files");
+      nav.textContent = "";
+      if (d.documents !== null) {
+        nav.appendChild(cell("div", "Documents", "group"));
+        if (!d.documents.length) nav.appendChild(cell("p", "No documents.", "small muted"));
+        d.documents.forEach(function (doc) {
+          var a = cell("a", doc.label);
+          a.setAttribute("data-key", doc.slot);
+          a.href = "?open=" + encodeURIComponent(doc.slot);
+          if (doc.same_as) a.appendChild(cell("span", " (same as " + doc.same_as + ")", "small muted"));
+          if (!doc.can_open) {
+            a.setAttribute("aria-disabled", "true");
+            a.className = "muted";
+            a.removeAttribute("href");
+            a.appendChild(document.createTextNode(" "));
+            a.appendChild(scanBadge(doc.status));
+          }
+          nav.appendChild(a);
+        });
+      }
+      nav.appendChild(cell("div", "Records", "group"));
+      if (!d.records.length) nav.appendChild(cell("p", "Created after the virus scan.", "small muted"));
+      d.records.forEach(function (r) {
+        var a = cell("a", "Application record v" + r.version + " (PDF)");
+        a.setAttribute("data-key", "record-" + r.version);
+        a.href = "?open=record-" + r.version;
+        nav.appendChild(a);
+      });
+      nav.querySelectorAll("a[href]").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); show(a.getAttribute("data-key")); });
+      });
+      document.getElementById("v-regen").hidden = !d.can_regenerate;
+      var wanted = new URLSearchParams(window.location.search).get("open");
+      var first = items().filter(function (i) { return i.open; })[0];
+      show(wanted || (first && first.key) || "");
+      var pending = (d.documents || []).some(function (doc) { return doc.status === "Pending"; });
+      if (pending && polls < 24) { polls += 1; window.setTimeout(load, 5000); }
+    }
+
+    function load() {
+      return call("get_documents", { reference: reference }).then(render).catch(function () {
+        document.getElementById("load-error").hidden = false;
+      });
+    }
+
+    var btn = document.getElementById("v-regen-btn");
+    btn.addEventListener("click", function () {
+      regenerate(btn, document.getElementById("v-regen-error"), function (r) {
+        window.history.replaceState(null, "", window.location.pathname + "?open=record-" + r.version);
+        return load();
+      });
+    });
+    load();
+  }
+
+  var screens = { home: home, applications: applications, applicant: applicant, documents: viewerScreen };
   var screen = document.body.getAttribute("data-screen");
   if (screens[screen]) screens[screen]();
 })();

@@ -29,3 +29,16 @@ website_route_rules = [
 
 # Restyle Frappe's sign-in page; every rule is limited to body[data-path="login"].
 web_include_css = ["/assets/recruitment_dashboard/hiring/login.css"]
+
+# --- Documents (phase 3, checkpoint 4) ---------------------------------------
+
+# Virus scan, photo metadata removal and the first application record for any
+# applicant still waiting (also catches up if the scanner was down).
+scheduler_events = {
+    "cron": {
+        "*/5 * * * *": ["recruitment_dashboard.hiring.documents.process_waiting"],
+    },
+}
+
+# Protective headers on document and record replies.
+after_request = ["recruitment_dashboard.hiring.api.file_response_headers"]
