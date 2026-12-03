@@ -1620,8 +1620,137 @@
     load();
   }
 
+  // --- Audit log (checkpoint 7) ---------------------------------------------
+
+  function auditScreen() {
+    var KEYS = ["who", "kind", "reference", "date_from", "date_to"];
+    var state = { page: "1" };
+    var timer = null;
+    var params = new URLSearchParams(window.location.search);
+    KEYS.forEach(function (k) { state[k] = params.get(k) || ""; document.getElementById(k).value = state[k]; });
+    var filled = false;
+
+    function fillOptions(data) {
+      if (filled) return;
+      filled = true;
+      var who = document.getElementById("who");
+      data.people.forEach(function (p) {
+        var o = cell("option", p.name);
+        o.value = p.user;
+        who.appendChild(o);
+      });
+      var kind = document.getElementById("kind");
+      data.kinds.forEach(function (k) {
+        var o = cell("option", k.label);
+        o.value = k.key;
+        kind.appendChild(o);
+      });
+      who.value = state.who;
+      kind.value = state.kind;
+    }
+
+    function actionText(r) {
+      if (r.action === "Stage changed" && r.to_stage) return "Stage: " + (r.from_stage || "New") + " → " + r.to_stage;
+      return r.action;
+    }
+
+    function render(data) {
+      var body = document.getElementById("audit-rows");
+      body.textContent = "";
+      data.rows.forEach(function (r) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", when(r.at, true), "nowrap"));
+        tr.appendChild(cell("td", text(r.who)));
+        tr.appendChild(cell("td", actionText(r)));
+        var ref = cell("td", "", "mono");
+        if (r.reference) {
+          var a = cell("a", r.reference);
+          a.href = "/hiring/applications/" + encodeURIComponent(r.reference);
+          ref.appendChild(a);
+        } else {
+          ref.textContent = "-";
+        }
+        tr.appendChild(ref);
+        tr.appendChild(cell("td", text(r.detail), "small"));
+        tr.appendChild(cell("td", text(r.ip), "mono small"));
+        body.appendChild(tr);
+      });
+      body.setAttribute("aria-busy", "false");
+      document.getElementById("audit-none").hidden = data.rows.length > 0;
+      document.getElementById("audit-total").textContent = String(data.total);
+      var from = data.total ? (data.page - 1) * data.page_size + 1 : 0;
+      var to = Math.min(data.total, data.page * data.page_size);
+      document.getElementById("audit-showing").textContent = "Showing " + from + "-" + to + " of " + data.total;
+      document.getElementById("audit-prev").disabled = data.page <= 1;
+      document.getElementById("audit-next").disabled = data.page >= data.page_count;
+    }
+
+    function load() {
+      var q = { page: state.page };
+      var url = new URLSearchParams();
+      KEYS.forEach(function (k) { if (state[k]) { q[k] = state[k]; url.set(k, state[k]); } });
+      window.history.replaceState(null, "", window.location.pathname + (url.toString() ? "?" + url : ""));
+      document.getElementById("audit-error").textContent = "";
+      call("list_audit", q).then(function (data) {
+        document.getElementById("load-error").hidden = true;
+        state.page = String(data.page);
+        fillOptions(data);
+        render(data);
+      }).catch(function (err) {
+        if (err.status === 417) {
+          document.getElementById("audit-error").textContent = "Please check the filters (reference like SQF-261203-AB12CD; From before To).";
+        } else {
+          document.getElementById("load-error").hidden = false;
+        }
+      });
+    }
+
+    KEYS.forEach(function (k) {
+      var input = document.getElementById(k);
+      var handler = function () { state[k] = input.value.trim(); state.page = "1"; load(); };
+      if (k === "reference") {
+        input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(handler, 400); });
+      } else {
+        input.addEventListener("change", handler);
+      }
+    });
+    document.getElementById("audit-prev").addEventListener("click", function () {
+      state.page = String(Math.max(1, Number(state.page) - 1)); load();
+    });
+    document.getElementById("audit-next").addEventListener("click", function () {
+      state.page = String(Number(state.page) + 1); load();
+    });
+    load();
+  }
+
+  // --- Settings: HR team (checkpoint 7) ---------------------------------------
+
+  function settingsScreen() {
+    call("get_team").then(function (data) {
+      document.getElementById("session-h").textContent = String(Number(data.session_hours) || 8);
+      document.getElementById("code-min").textContent = String(data.code_minutes);
+      var body = document.getElementById("team-rows");
+      body.textContent = "";
+      data.team.forEach(function (p) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", p.name));
+        tr.appendChild(cell("td", p.email, "small"));
+        tr.appendChild(cell("td", p.role));
+        tr.appendChild(cell("td", p.email_code ? "Required" : "Not required", p.email_code ? "yes" : "no"));
+        tr.appendChild(cell("td", p.last_sign_in ? when(p.last_sign_in, true) : "Never", "nowrap"));
+        var status = !p.active ? "Switched off" : p.locked ? "Locked (wrong tries)" : "Active";
+        tr.appendChild(cell("td", status, p.active && !p.locked ? "yes" : "no"));
+        body.appendChild(tr);
+      });
+      body.setAttribute("aria-busy", "false");
+    }).catch(function () {
+      document.getElementById("load-error").hidden = false;
+    });
+  }
+
   var screens = { home: home, applications: applications, applicant: applicant, documents: viewerScreen,
-                  interviews: interviewsScreen, interview_candidate: interviewCandidate };
+                  interviews: interviewsScreen, interview_candidate: interviewCandidate,
+                  audit: auditScreen, settings: settingsScreen };
   var screen = document.body.getAttribute("data-screen");
   if (screens[screen]) screens[screen]();
 })();

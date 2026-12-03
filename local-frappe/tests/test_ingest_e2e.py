@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 STACK = HERE.parent
 ROOT = STACK.parent
 sys.path.insert(0, str(ROOT / "ops"))
+sys.path.insert(0, str(HERE))
 from build_ingest_example import (  # noqa: E402
     BOUNDARY,
     build_body,
@@ -364,14 +365,21 @@ result = {
            info["hr"]["read"] and info["hr"]["write"], f"{info['hr']}")
 
     def login(user, password):
+        # Password, then the emailed code (checkpoint 7, see signin.py).
+        from signin import sign_in  # noqa: PLC0415
+
         jar = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-        data = urllib.parse.urlencode({"usr": user, "pwd": password}).encode()
-        try:
-            opener.open(urllib.request.Request(BASE + "/api/method/login", data=data), timeout=30)
-            return opener
-        except urllib.error.HTTPError:
-            return None
+
+        def post(data):
+            req = urllib.request.Request(BASE + "/api/method/login", data=urllib.parse.urlencode(data).encode())
+            try:
+                with opener.open(req, timeout=30) as resp:
+                    return resp.status, resp.read()
+            except urllib.error.HTTPError as err:
+                return err.code, err.read()
+        status, _reply = sign_in(post, user, password)
+        return opener if status == 200 else None
 
     opener = login(f"fake.staff.{RUN}@example.test", staff_password)
     hr_opener = login(f"fake.hr.{RUN}@example.test", hr_password)
@@ -454,6 +462,11 @@ def test_race():
 
 def test_rate_limit():
     print("\n## Risk 6: frappe.cache rate limit (10 per applicant IP per minute)")
+    # The limit counts per calendar minute (api.py: time // 60). Start at the
+    # beginning of a minute so the 11 requests cannot straddle two counts.
+    into_minute = time.time() % 60
+    if into_minute > 15:
+        time.sleep(60 - into_minute + 0.5)
     statuses = []
     for _ in range(11):
         rec, files = submission(ip="198.51.100.77")

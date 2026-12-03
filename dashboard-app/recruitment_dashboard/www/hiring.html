@@ -49,6 +49,10 @@
     {% include "templates/hiring/interviews.html" %}
     {%- elif screen == "interview_candidate" %}
     {% include "templates/hiring/interview_candidate.html" %}
+    {%- elif screen == "audit" %}
+    {% include "templates/hiring/audit.html" %}
+    {%- elif screen == "settings" %}
+    {% include "templates/hiring/settings.html" %}
     {%- else %}
     {% include "templates/hiring/placeholder.html" %}
     {%- endif %}

@@ -45,4 +45,8 @@ scheduler_events = {
 }
 
 # Protective headers on document and record replies.
-after_request = ["recruitment_dashboard.hiring.api.file_response_headers"]
+after_request = [
+    "recruitment_dashboard.hiring.api.file_response_headers",
+    # Records "Account locked" in the audit log (checkpoint 7).
+    "recruitment_dashboard.hiring.audit.record_lockout",
+]

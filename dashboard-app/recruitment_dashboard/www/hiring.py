@@ -30,10 +30,7 @@ from recruitment_dashboard.hiring.rules import (
 
 no_cache = 1
 
-PLACEHOLDER_NOTES = {
-    "settings": "Settings (job posts and the HR team) arrive in a later checkpoint.",
-    "audit": "The audit log arrives in checkpoint 7.",
-}
+PLACEHOLDER_NOTES = {}
 
 
 def _redirect(location):

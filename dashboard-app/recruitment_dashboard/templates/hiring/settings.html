@@ -1,0 +1,24 @@
+{#- Settings (HR Admin), checkpoint 7: the HR team and their sign-in status.
+    Filled by hiring.js from get_team. Job posts and email wording are planned
+    for after phase 3 (decision 2026-12-03). -#}
+    <div class="page-head">
+      <div>
+        <h1>{{ screen_label | e }}</h1>
+        <p>Sign-in: password, then a 6-digit code sent by email (valid <span id="code-min">5</span> minutes). Signed out after <span id="session-h">8</span> hours. 5 wrong tries lock the account for 10 minutes.</p>
+      </div>
+    </div>
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>Settings could not be loaded. Please refresh the page.</span>
+    </div>
+
+    <section class="card" aria-labelledby="h-team">
+      <div class="card-head"><h2 id="h-team">HR team</h2></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Email code</th><th scope="col">Last sign-in</th><th scope="col">Status</th></tr></thead>
+          <tbody id="team-rows" aria-busy="true"></tbody>
+        </table>
+      </div>
+      <p class="small muted" style="margin:8px 0 0">Adding people and changing roles is done by the system administrator for now.</p>
+    </section>
