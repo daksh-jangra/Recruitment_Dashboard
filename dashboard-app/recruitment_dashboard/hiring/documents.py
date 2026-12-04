@@ -314,7 +314,12 @@ def create_record(name, user):
     """Create the next version of the application record. Old versions are never changed."""
     from frappe.utils.pdf import get_pdf
 
-    version = cint(frappe.db.sql("select max(version) from `tabApplication Record` where applicant = %(n)s",
+    # Two at once (two admins, or "Create again" while the first record is
+    # being made) must not both write the same version (review 2026-12-04):
+    # lock the applicant until this transaction ends, then read the latest
+    # version with a locking read, which sees what the other one committed.
+    frappe.db.sql("select name from `tabJob Applicant` where name = %(n)s for update", {"n": name})
+    version = cint(frappe.db.sql("select max(version) from `tabApplication Record` where applicant = %(n)s for update",
                                  {"n": name})[0][0]) + 1
     context = record_context(name, version, user)
     html = frappe.render_template("templates/hiring/record.html", context, is_path=True)

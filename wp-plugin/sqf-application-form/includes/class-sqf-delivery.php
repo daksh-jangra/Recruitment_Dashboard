@@ -115,7 +115,7 @@ final class SQF_Delivery {
 			"\n\n",
 			array(
 				sprintf( 'The job application with reference %s was received on the website, but it could not be delivered to the HR dashboard (reason code: %s).', $reference, $reason ),
-				'The application is kept safely on the website. A website administrator can see it under Tools > Application delivery and send it again once the cause is fixed.',
+				sprintf( 'The application is kept on the website for %d days, then deleted automatically. A website administrator can see it under Tools > Application delivery, send it again once the cause is fixed, or delete it.', SQF_Sender::FAILED_KEEP_DAYS ),
 				'For privacy, this email contains no applicant details.',
 			)
 		);
@@ -202,8 +202,9 @@ final class SQF_Delivery {
 		}
 		$task = isset( $request['task'] ) && is_string( $request['task'] ) ? $request['task'] : '';
 		$uuid = isset( $request['uuid'] ) && is_string( $request['uuid'] ) ? $request['uuid'] : '';
-		$nonce_action = 'resend' === $task ? 'sqf_resend_' . $uuid : 'sqf_deliver_now';
-		if ( ! in_array( $task, array( 'resend', 'deliver_now' ), true ) || ( 'resend' === $task && ! SQF_Security::is_uuid4( $uuid ) ) ) {
+		$per_item     = in_array( $task, array( 'resend', 'delete' ), true );
+		$nonce_action = $per_item ? 'sqf_' . $task . '_' . $uuid : 'sqf_deliver_now';
+		if ( ! in_array( $task, array( 'resend', 'delete', 'deliver_now' ), true ) || ( $per_item && ! SQF_Security::is_uuid4( $uuid ) ) ) {
 			return 'bad_request';
 		}
 		if ( ! isset( $request['_wpnonce'] ) || ! wp_verify_nonce( (string) $request['_wpnonce'], $nonce_action ) ) {
@@ -216,6 +217,9 @@ final class SQF_Delivery {
 		}
 		if ( ! $sender ) {
 			return 'not_configured';
+		}
+		if ( 'delete' === $task ) {
+			return 'delete_' . $sender->delete_failed( $uuid );
 		}
 		wp_raise_memory_limit( 'sqf_delivery' );
 		if ( 'resend' === $task ) {
@@ -268,6 +272,10 @@ final class SQF_Delivery {
 			'resend_failed'     => 'The dashboard refused the application. See the error code.',
 			'resend_locked'     => 'A delivery of this application is already running. Try again in a minute.',
 			'resend_missing'    => 'That application is no longer in the outbox (it may already be delivered).',
+			'delete_deleted'    => 'Deleted. The application and its files are gone from the website.',
+			'delete_not_failed' => 'Only failed applications can be deleted here. This one is still being delivered.',
+			'delete_locked'     => 'A delivery of this application is running. Try again in a minute.',
+			'delete_missing'    => 'That application is no longer in the outbox.',
 			'not_configured'    => 'Delivery is not configured (see below).',
 			'outbox_unavailable'=> 'The private outbox is not usable.',
 			'bad_request'       => 'Unknown action.',
@@ -294,6 +302,7 @@ final class SQF_Delivery {
 		}
 
 		echo '<p>Accepted applications wait in the private outbox until the HR dashboard confirms it has them; then the local copy and its files are deleted. Applicant details are never shown here.</p>';
+		echo '<p>Failed applications are deleted automatically ' . (int) SQF_Sender::FAILED_KEEP_DAYS . ' days after they failed, or straight away with <strong>Delete</strong>.</p>';
 		echo '<table class="widefat striped" style="max-width:48em"><tbody>';
 		echo '<tr><th>Dashboard</th><td>' . ( $error ? '<strong>Not configured</strong> (<code>' . esc_html( $error ) . '</code>)' : esc_html( (string) $host ) ) . '</td></tr>';
 		echo '<tr><th>Scheduler</th><td>' . ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ? 'Real cron (DISABLE_WP_CRON is set)' : 'WP-Cron (runs on site visits; real cron recommended)' ) . '</td></tr>';
@@ -312,7 +321,7 @@ final class SQF_Delivery {
 			echo '<p>None. Every accepted application has been delivered.</p></div>';
 			return;
 		}
-		echo '<table class="widefat striped"><thead><tr><th>Reference</th><th>Post</th><th>Submitted</th><th>Status</th><th>Attempts</th><th>Next attempt</th><th>Last error</th><th></th></tr></thead><tbody>';
+		echo '<table class="widefat striped"><thead><tr><th>Reference</th><th>Post</th><th>Submitted</th><th>Status</th><th>Attempts</th><th>Next attempt</th><th>Last error</th><th>Deleted on</th><th></th></tr></thead><tbody>';
 		foreach ( $rows as $meta ) {
 			$uuid   = (string) $meta['submission_uuid'];
 			$status = isset( $meta['status'] ) ? (string) $meta['status'] : 'pending';
@@ -322,13 +331,23 @@ final class SQF_Delivery {
 			echo '<td>' . ( 'failed' === $status ? '<strong>Failed</strong>' : 'Pending' ) . '</td>';
 			echo '<td>' . (int) ( $meta['attempts'] ?? 0 ) . '</td>';
 			echo '<td>' . esc_html( 'failed' === $status ? '-' : self::time_text( $meta['next_attempt_at'] ?? 0 ) ) . '</td>';
-			echo '<td><code>' . esc_html( (string) ( $meta['last_error'] ?? '' ) ) . '</code></td><td>';
+			echo '<td><code>' . esc_html( (string) ( $meta['last_error'] ?? '' ) ) . '</code></td>';
+			echo '<td>' . esc_html( 'failed' === $status ? wp_date( 'Y-m-d', SQF_Sender::purge_at( $meta ) ) : '-' ) . '</td><td>';
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 			echo '<input type="hidden" name="action" value="sqf_delivery"><input type="hidden" name="task" value="resend">';
 			echo '<input type="hidden" name="uuid" value="' . esc_attr( $uuid ) . '">';
 			wp_nonce_field( 'sqf_resend_' . $uuid );
 			submit_button( 'Resend now', 'small', 'submit', false );
-			echo '</form></td></tr>';
+			echo '</form>';
+			if ( 'failed' === $status ) {
+				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:4px" onsubmit="return confirm(\'Delete this application and its files from the website? This cannot be undone.\');">';
+				echo '<input type="hidden" name="action" value="sqf_delivery"><input type="hidden" name="task" value="delete">';
+				echo '<input type="hidden" name="uuid" value="' . esc_attr( $uuid ) . '">';
+				wp_nonce_field( 'sqf_delete_' . $uuid );
+				submit_button( 'Delete', 'small delete', 'submit', false );
+				echo '</form>';
+			}
+			echo '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 	}

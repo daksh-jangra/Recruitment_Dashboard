@@ -98,8 +98,12 @@ def move(name, target, roles, expected=None, reason=None, details=None, send_ema
     if target == BACK:
         if stage != "On hold":
             frappe.throw("This move is not allowed from this stage.", frappe.ValidationError)
+        if details:  # The dialog asks for an optional note; keep it (review 2026-12-04).
+            error = _check_text(details)
+            if error:
+                frappe.throw(error, frappe.ValidationError)
         to_stage = stage_before(name, "On hold")
-        set_stage(name, stage, to_stage, detail="back from On hold")
+        set_stage(name, stage, to_stage, reason=details or None, detail="back from On hold")
         return to_stage
 
     if target == UNDO:

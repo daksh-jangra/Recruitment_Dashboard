@@ -426,7 +426,13 @@ def give_feedback(doc, user, ratings, result, comments):
         frappe.throw("This interview has already been decided or cancelled.", frappe.ValidationError)
     if getdate(doc.scheduled_on) > getdate(now_datetime()):
         frappe.throw("You can send feedback on or after the interview day.", frappe.ValidationError)
-    if feedback_given(doc, user):
+    # Two quick sends (two tabs, a double click) must not both save
+    # (review 2026-12-04): lock the interview, then check with a locking read,
+    # which sees feedback the other request has just committed.
+    frappe.db.sql("select name from `tabInterview` where name = %(n)s for update", {"n": doc.name})
+    if frappe.db.sql("""select name from `tabInterview Feedback`
+                        where interview = %(i)s and interviewer = %(u)s and docstatus = 1 for update""",
+                     {"i": doc.name, "u": user}):
         frappe.throw("You have already sent feedback for this interview.", frappe.ValidationError)
     if isinstance(ratings, str):
         ratings = frappe.parse_json(ratings)
@@ -627,7 +633,9 @@ def candidate_view(name, user, roles):
     levels = {q.level for q in doc.get("qualifications") or []}
     mine = _docs({"job_applicant": name, "hr_cancelled": 0}, order="scheduled_on desc, from_time desc", limit=50)
     mine = [d for d in mine if user in panel(d)]
-    rows = _rows(mine, user=user)
+    # The panel sees each other's ratings and comments (agreed 2026-12-04: no
+    # "independent opinion" rule), for interviews they sit on only.
+    rows = _rows(mine, user=user, with_comments=True)
     for r, d in zip(rows, mine):
         r["skills"] = skills_for(d.interview_round)
         r.pop("panel", None)
@@ -758,6 +766,20 @@ def _flush_soon():
     notify.flush_soon()
 
 
+REMINDER_FIELDS = (("day", "hr_remind_day", "hr_reminded_day"), ("hour", "hr_remind_hour", "hr_reminded_hour"))
+
+
+def reminder_when(key, start, now):
+    """Words for the reminder: "today at 15:00", "tomorrow at 15:00" or
+    "in about an hour (15:00)". The day reminder used to say "tomorrow" even
+    for an interview later the same day (review 2026-12-04)."""
+    at = start.strftime("%H:%M")
+    if key == "hour":
+        return f"in about an hour ({at})"
+    day = (getdate(start) - getdate(now)).days
+    return f"today at {at}" if day <= 0 else f"tomorrow at {at}" if day == 1 else f"on {start.strftime('%d %b')} at {at}"
+
+
 def send_reminders():
     """Scheduler job (every 5 minutes): reminders 1 day and/or 1 hour before."""
     now = now_datetime()
@@ -766,18 +788,26 @@ def send_reminders():
         start = starts_at(doc)
         if start <= now or not is_live(doc):
             continue
-        for key, flag, done in (("day", "hr_remind_day", "hr_reminded_day"), ("hour", "hr_remind_hour", "hr_reminded_hour")):
-            if cint(doc.get(flag)) and not cint(doc.get(done)) and start - now <= timedelta(minutes=rules.REMINDERS[key]):
-                a = _applicant(doc.job_applicant)
-                lines = _lines(doc, a)
-                when = "tomorrow" if key == "day" else "in about an hour"
-                for email, kind in everyone(doc):
-                    frappe.sendmail(recipients=[email], sender=_sender(),
-                                    subject=f"Reminder: interview {when} ({a.reference_number})",
-                                    message=_body(f"Reminder: an interview is coming up {when}.", lines),
-                                    reference_doctype=DOCTYPE, reference_name=doc.name, delayed=True)
-                frappe.db.set_value(DOCTYPE, doc.name, done, 1, update_modified=False)
-                sent += 1
+        due = {key: cint(doc.get(flag)) and not cint(doc.get(done)) and start - now <= timedelta(minutes=rules.REMINDERS[key])
+               for key, flag, done in REMINDER_FIELDS}
+        # Review 2026-12-04: one reminder when both are due (less than an hour
+        # to go): the hour one; the day one is then marked as done unsent.
+        if due["hour"] and due["day"]:
+            frappe.db.set_value(DOCTYPE, doc.name, "hr_reminded_day", 1, update_modified=False)
+            due["day"] = False
+        for key, _flag, done in REMINDER_FIELDS:
+            if not due[key]:
+                continue
+            a = _applicant(doc.job_applicant)
+            lines = _lines(doc, a)
+            when = reminder_when(key, start, now)
+            for email, kind in everyone(doc):
+                frappe.sendmail(recipients=[email], sender=_sender(),
+                                subject=f"Reminder: interview {when} ({a.reference_number})",
+                                message=_body(f"Reminder: an interview is coming up {when}.", lines),
+                                reference_doctype=DOCTYPE, reference_name=doc.name, delayed=True)
+            frappe.db.set_value(DOCTYPE, doc.name, done, 1, update_modified=False)
+            sent += 1
     if sent:
         frappe.db.commit()
         frappe.enqueue("frappe.email.queue.flush", queue="short")

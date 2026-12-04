@@ -194,6 +194,46 @@ foreach ( submissions() as $dir ) {
 
 // =============================================================================
 t_section( 'Rate limit' );
+// Review 2026-12-04: 8 applications sent at the same moment. The count is
+// checked and taken under a lock, so no more than 5 can get through.
+$multi   = curl_multi_init();
+$handles = array();
+for ( $i = 0; $i < 8; $i++ ) {
+	$form   = load_form();
+	$app    = fake_application( array( 'email' => "burst{$i}@example.test", 'email_confirm' => "burst{$i}@example.test" ) );
+	$fields = flatten( $app );
+	$fields['sqf_token'] = $form['token'];
+	$fields['sig_data']  = fake_signature_data_url();
+	$fields['website']   = '';
+	foreach ( standard_files() as $input => list( $path, $name ) ) {
+		$fields[ $input ] = new CURLFile( $path, 'text/plain', $name );
+	}
+	$ch = curl_init( $form['action'] );
+	curl_setopt_array( $ch, array( CURLOPT_POST => true, CURLOPT_POSTFIELDS => $fields, CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false,
+		CURLOPT_CONNECT_TO => array( 'localhost:8080:localhost:80' ), CURLOPT_TIMEOUT => 120 ) );
+	curl_multi_add_handle( $multi, $ch );
+	$handles[] = $ch;
+}
+do {
+	$status = curl_multi_exec( $multi, $running );
+	if ( $running ) {
+		curl_multi_select( $multi, 1.0 );
+	}
+} while ( $running && CURLM_OK === $status );
+$burst_ok      = 0;
+$burst_limited = 0;
+foreach ( $handles as $ch ) {
+	$code = curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
+	$body = (string) curl_multi_getcontent( $ch );
+	$burst_ok      += 303 === $code ? 1 : 0;
+	$burst_limited += false !== strpos( $body, 'Too many attempts' ) ? 1 : 0;
+	curl_multi_remove_handle( $multi, $ch );
+	curl_close( $ch );
+}
+curl_multi_close( $multi );
+t_ok( $burst_ok <= 5 && $burst_limited >= 3 && $burst_ok + $burst_limited === 8,
+	'8 applications sent at the same moment: at most 5 accepted, the rest told "Too many attempts"', "accepted {$burst_ok}, limited {$burst_limited}" );
+
 $blocked  = false;
 $accepted = 0;
 for ( $i = 0; $i < 6 && ! $blocked; $i++ ) {

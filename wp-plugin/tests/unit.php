@@ -16,7 +16,7 @@ function apply_filters( $tag, $value ) {
 	return $value;
 }
 $plugin = getenv( 'SQF_PLUGIN_DIR' ) ?: '/var/www/html/wp-content/plugins/sqf-application-form';
-foreach ( array( 'config', 'security', 'validator', 'uploads', 'outbox', 'sender' ) as $class ) {
+foreach ( array( 'config', 'security', 'rate-limit', 'validator', 'uploads', 'outbox', 'sender' ) as $class ) {
 	require $plugin . '/includes/class-sqf-' . $class . '.php';
 }
 
@@ -651,7 +651,7 @@ $sender = new SQF_Sender( $sout, 'https://dashboard.example.test/api/method/recr
 
 $calls   = array();
 $answers = array( array( 'code' => 503, 'body' => '' ) );
-t_eq( $sender->deliver_due( $now + 86400 * 30 ), array( 'retry' => 1 ), 'delivery runs skip failed submissions (only the pending one is retried)' );
+t_eq( $sender->deliver_due( $now + 86400 * 29 ), array( 'retry' => 1 ), 'delivery runs skip failed submissions (only the pending one is retried)' );
 t_ok( 1 === count( $calls ) && false !== strpos( $calls[0]['args']['body'], $pending_401 ), 'the one request was for the pending submission' );
 
 // Manual resend of a failed one.
@@ -707,6 +707,75 @@ foreach ( glob( $sbase . '/locks/*.lock' ) as $lock_file ) {
 	$stale_locks += null === $sout->submission_dir( basename( $lock_file, '.lock' ) ) ? 1 : 0;
 }
 t_eq( $stale_locks, 0, 'lock files of delivered submissions are removed' );
+
+// =============================================================================
+t_section( 'Sender: failed applications are deleted after 30 days (review 2026-12-04)' );
+list( $f_uuid, $f_ref ) = $new();
+$answers = array( array( 'code' => 415, 'body' => '' ) );
+t_eq( $sender->deliver( $f_uuid, $now ), 'failed', 'a refused application is marked failed' );
+t_eq( $sout->find( $f_uuid )['failed_at'], $now, 'the time it failed is recorded' );
+t_eq( SQF_Sender::purge_at( $sout->find( $f_uuid ) ), $now + 30 * 86400, 'it is due for deletion 30 days later' );
+list( $p_uuid, $p_ref ) = $new(); // A pending one, never deleted by the clean-out.
+$p_meta = $sout->find( $p_uuid );
+$p_meta['next_attempt_at'] = $now + 86400 * 400;
+$sout->update_meta( $p_uuid, $p_meta );
+t_eq( $sender->purge_failed( $now + 29 * 86400 ), 0, 'after 29 days: still kept' );
+t_ok( null !== $sout->submission_dir( $f_uuid ), '…its folder is still there' );
+t_ok( $sender->purge_failed( $now + 30 * 86400 ) >= 1, 'after 30 days: deleted by the delivery run' );
+t_ok( null === $sout->submission_dir( $f_uuid ) && ! is_dir( $sbase . '/submissions/' . $f_uuid ), '…folder and files are gone' );
+t_ok( null !== $sout->submission_dir( $p_uuid ), 'an application still being delivered is never deleted by the clean-out' );
+t_eq( $sender->delete_failed( $p_uuid ), 'not_failed', 'the Delete button refuses an application still being delivered' );
+list( $d_uuid, $d_ref ) = $new();
+$answers = array( array( 'code' => 400, 'body' => '' ) );
+$sender->deliver( $d_uuid, $now );
+$held = $sout->lock( $d_uuid );
+t_eq( $sender->delete_failed( $d_uuid ), 'locked', 'Delete waits while a delivery is running' );
+$sout->unlock( $held, $d_uuid );
+t_eq( $sender->delete_failed( $d_uuid ), 'deleted', 'Delete removes a failed application at once' );
+t_ok( null === $sout->submission_dir( $d_uuid ), '…and its files' );
+t_eq( $sender->delete_failed( $d_uuid ), 'missing', 'a second Delete finds nothing' );
+$old = $new(); // Failed before this version: no failed_at, uses the last attempt time.
+$o_meta = $sout->find( $old[0] );
+$o_meta['status'] = 'failed';
+$o_meta['last_attempt_at'] = $now - 31 * 86400;
+$sout->update_meta( $old[0], $o_meta );
+t_eq( $sender->purge_failed( $now ), 1, 'an older failed application (no failed_at) is deleted 30 days after its last attempt' );
+$answers = array( $ok_reply( $p_uuid, $p_ref ) );
+$p_meta['next_attempt_at'] = $now;
+$sout->update_meta( $p_uuid, $p_meta );
+$sender->deliver( $p_uuid, $now );
+
+// =============================================================================
+t_section( 'Rate limit: counted per sender, refused tries count too (review 2026-12-04)' );
+t_eq( SQF_Rate_Limit::subject( '203.0.113.7' ), '203.0.113.7', 'an IPv4 address is one sender' );
+t_eq( SQF_Rate_Limit::subject( '2001:db8:1:2:aaaa::1' ), SQF_Rate_Limit::subject( '2001:db8:1:2:bbbb:cccc:dddd:eeee' ), 'two IPv6 addresses in the same /64 network are one sender' );
+t_eq( SQF_Rate_Limit::subject( '2001:db8:1:2::1' ), '2001:db8:1:2::/64', 'IPv6 sender is the /64 network' );
+t_ok( SQF_Rate_Limit::subject( '2001:db8:1:3::1' ) !== SQF_Rate_Limit::subject( '2001:db8:1:2::1' ), 'a different /64 is a different sender' );
+$c = null;
+$ok = 0;
+for ( $i = 0; $i < 8; $i++ ) {
+	$n = SQF_Rate_Limit::next( $c, 1000 );
+	if ( $n ) { $c = $n; ++$ok; }
+}
+t_eq( $ok, SQF_Config::RATE_LIMIT_MAX, 'at most 5 accepted per hour' );
+$c = null;
+$tries = 0;
+for ( $i = 0; $i < 30; $i++ ) {
+	$n = SQF_Rate_Limit::next( $c, 1000 );
+	if ( ! $n ) { break; }
+	$n['accepted'] = 0; // Every try refused by the checks: its slot is given back...
+	$c = $n;
+	++$tries;
+}
+t_eq( $tries, SQF_Rate_Limit::ATTEMPTS_MAX, '…but refused tries still count: at most 20 tries per hour' );
+t_ok( null !== SQF_Rate_Limit::next( $c, 1000 + SQF_Config::RATE_LIMIT_WINDOW ), 'the count starts again after an hour' );
+
+// =============================================================================
+t_section( 'Uploads: very large pictures are refused before decoding (review 2026-12-04)' );
+t_ok( SQF_Uploads::fits_in_memory( 4000, 3000, 256 * 1024 * 1024 ), 'a 12 MP phone photo fits in 256 MB' );
+t_ok( ! SQF_Uploads::fits_in_memory( 8000, 6000, 128 * 1024 * 1024 ), 'a 48 MP photo does not fit in 128 MB: refused with a message, no crash' );
+t_ok( SQF_Uploads::fits_in_memory( 8000, 6000, -1 ), 'no memory limit: always fits' );
+t_eq( array( SQF_Uploads::to_bytes( '128M' ), SQF_Uploads::to_bytes( '1G' ), SQF_Uploads::to_bytes( '-1' ) ), array( 134217728, 1073741824, -1 ), 'PHP memory settings read correctly (128M, 1G, -1)' );
 
 // =============================================================================
 t_section( 'Sender: receipts (resubmitting the same form after delivery)' );

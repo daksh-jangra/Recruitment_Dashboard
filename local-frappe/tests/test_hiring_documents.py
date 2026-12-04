@@ -392,6 +392,21 @@ result = True
     status, _h, _b = admin.request(record_url(ref, 1), accept="*/*")
     record("v1 still opens", status == 200, str(status))
 
+    # Review 2026-12-04: two "new version" clicks at the same moment must get
+    # two different version numbers (the applicant is locked while one is made).
+    import threading
+    answers = []
+    def press():
+        answers.append(post(admin, method, {"reference": ref}))
+    threads = [threading.Thread(target=press) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    versions = site("result = sorted(frappe.get_all('Application Record', filters={'applicant': P['ref']}, pluck='version'))", ref=ref)
+    record("two new versions at the same moment: both made, numbers 3 and 4, no number twice",
+           [a[0] for a in answers] == [200, 200] and versions == [1, 2, 3, 4], f"{[a[0] for a in answers]} {versions}")
+
 
 def test_pending_and_limit(ref, info):
     print("\n## Waiting files and the per-person limit")

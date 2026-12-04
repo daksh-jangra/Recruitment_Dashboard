@@ -373,12 +373,18 @@
       document.querySelector('[data-list="total"]').textContent = String(data.tabs.all);
     }
 
+    // Only the newest search may fill the list: a slow reply to an older
+    // filter used to overwrite newer results (review 2026-12-04).
+    var latest = 0;
+
     function load() {
       writeState(state);
       renderPills();
       renderSort();
       document.getElementById("rows").setAttribute("aria-busy", "true");
+      var mine = ++latest;
       call("list_applications", query()).then(function (data) {
+        if (mine !== latest) return;
         state.page = String(data.page);
         document.getElementById("load-error").hidden = true;
         renderJobs(data.jobs);
@@ -386,7 +392,7 @@
         renderTabs(data.tabs);
         renderRows(data);
       }).catch(function () {
-        document.getElementById("load-error").hidden = false;
+        if (mine === latest) document.getElementById("load-error").hidden = false;
       });
     }
 
@@ -928,7 +934,12 @@
 
     var personal = document.getElementById("personal");
     if (personal) {
-      document.getElementById("reveal-confirm").addEventListener("click", function () {
+      var confirmReveal = document.getElementById("reveal-confirm");
+      confirmReveal.addEventListener("click", function () {
+        // One click, one reveal: a double click used to record two reveals and
+        // break the page (review 2026-12-04).
+        if (confirmReveal.disabled) return;
+        confirmReveal.disabled = true;
         var errorBox = document.getElementById("reveal-error");
         errorBox.textContent = "";
         call("reveal_personal", { reference: reference }, "POST").then(function (p) {
@@ -939,12 +950,14 @@
             el.textContent = text(values[el.getAttribute("data-p")]);
             el.classList.remove("masked");
           });
-          document.getElementById("reveal-open").remove();
+          var opener = document.getElementById("reveal-open");
+          if (opener) opener.remove();
           document.getElementById("reveal-note").textContent = "Shown and recorded. The details hide again when you leave the page.";
           window.location.hash = "candidate";
           load();
         }).catch(function (err) {
           errorBox.textContent = err.userMessage || "The details could not be shown. Please try again.";
+          confirmReveal.disabled = false;
         });
       });
     }
@@ -989,6 +1002,8 @@
       return base + method + "?" + new URLSearchParams(q).toString();
     }
 
+    var shownKey = null;
+
     function items() {
       var out = [];
       (data.documents || []).forEach(function (doc) { out.push({ key: doc.slot, label: doc.label, doc: doc, open: doc.can_open }); });
@@ -1016,7 +1031,11 @@
       });
       var stage = document.getElementById("v-stage");
       var download = document.getElementById("v-download");
-      stage.textContent = "";
+      // Re-checking the list while a scan runs must not reload the open file:
+      // every load is a "Document opened" entry in the audit log (review 2026-12-04).
+      var same = item && key === shownKey && stage.firstChild;
+      shownKey = item ? key : null;
+      if (!same) stage.textContent = "";
       if (!item) {
         var msg = all.length ? "Choose a document on the left." : "No documents yet.";
         if (data.documents === null) msg = all.length ? "Choose the application record on the left. Uploaded documents are not shown to auditors." : "No application record yet.";
@@ -1031,7 +1050,9 @@
       download.href = fileUrl(key, true);
       download.hidden = false;
       var type = item.record ? "PDF" : item.doc.type;
-      if (type === "PDF") {
+      if (same) {
+        // Already showing this file: only the details below may have changed.
+      } else if (type === "PDF") {
         var frame = document.createElement("iframe");
         frame.className = "viewer-frame";
         frame.title = item.label;
@@ -1528,7 +1549,37 @@
       return item;
     }
 
+    // What the panel has sent so far (every panel member sees it; agreed 2026-12-04).
+    function panelFeedback(iv) {
+      var given = iv.feedback || [];
+      if (!given.length) return null;
+      var box = cell("div", "", "panel-feedback");
+      box.style.marginTop = "12px";
+      var head = cell("p", "", "small");
+      head.style.margin = "0";
+      head.appendChild(cell("strong", "Panel feedback: "));
+      head.appendChild(cell("span", stars(iv.average_rating), "stars"));
+      head.appendChild(document.createTextNode(" " + iv.recommend_count + " of " + iv.feedback_count + " recommend"));
+      box.appendChild(head);
+      given.forEach(function (f) {
+        var p = cell("p", "", "small");
+        p.style.margin = "4px 0 0";
+        p.style.whiteSpace = "pre-line";
+        p.appendChild(cell("strong", f.by + " (" + (f.result === "Cleared" ? "recommends" : "does not recommend") + ", " + f.rating + "/5): "));
+        p.appendChild(document.createTextNode(f.comments || "-"));
+        box.appendChild(p);
+      });
+      return box;
+    }
+
     function feedbackCard(iv, d) {
+      var node = feedbackForm(iv, d);
+      var box = panelFeedback(iv);
+      if (box) node.appendChild(box);
+      return node;
+    }
+
+    function feedbackForm(iv, d) {
       var node = document.getElementById("fb-tpl").content.firstElementChild.cloneNode(true);
       var q = function (k) { return node.querySelector('[data-f="' + k + '"]'); };
       var id = "fb-" + iv.interview;

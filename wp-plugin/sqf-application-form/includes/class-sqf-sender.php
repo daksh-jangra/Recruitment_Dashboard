@@ -21,6 +21,11 @@ defined( 'ABSPATH' ) || exit;
 
 final class SQF_Sender {
 
+	// Failed applications (refused by the dashboard, or given up) are deleted this
+	// long after they failed, with their files (review 2026-12-04: personal data
+	// must not stay on the website server for ever). HR was alerted at the time.
+	const FAILED_KEEP_DAYS = 30;
+
 	const MAX_ATTEMPTS = 15;      // About 45 hours of retries in total.
 	const BASE_DELAY   = 60;      // Seconds before the first retry...
 	const MAX_DELAY    = 21600;   // ...doubling up to 6 hours.
@@ -108,6 +113,7 @@ final class SQF_Sender {
 	 */
 	public function deliver_due( $now ) {
 		$this->outbox->purge_receipts( $now );
+		$this->purge_failed( $now );
 		$counts = array();
 		$sent   = 0;
 		foreach ( $this->outbox->uuids() as $uuid ) {
@@ -123,6 +129,56 @@ final class SQF_Sender {
 			++$sent;
 		}
 		return $counts;
+	}
+
+	/** When a failed submission is deleted automatically (unix time). */
+	public static function purge_at( array $meta ) {
+		$failed = (int) ( $meta['failed_at'] ?? $meta['last_attempt_at'] ?? 0 );
+		return $failed + self::FAILED_KEEP_DAYS * 86400;
+	}
+
+	/**
+	 * Deletes failed submissions FAILED_KEEP_DAYS after they failed.
+	 *
+	 * @return int How many were deleted.
+	 */
+	public function purge_failed( $now ) {
+		$removed = 0;
+		foreach ( $this->outbox->uuids() as $uuid ) {
+			$meta = $this->outbox->find( $uuid );
+			if ( $meta && 'failed' === self::status( $meta ) && self::purge_at( $meta ) <= $now
+				&& 'deleted' === $this->delete_failed( $uuid, 'failed_purged' ) ) {
+				++$removed;
+			}
+		}
+		return $removed;
+	}
+
+	/**
+	 * Deletes one failed submission and its files now (admin "Delete" button,
+	 * or the automatic clean-out). Pending ones are never deleted here.
+	 *
+	 * @return string deleted | not_failed | locked | missing
+	 */
+	public function delete_failed( $uuid, $event = 'failed_deleted' ) {
+		$lock = $this->outbox->lock( $uuid );
+		if ( ! $lock ) {
+			return 'locked';
+		}
+		try {
+			$meta = $this->outbox->find( $uuid );
+			if ( ! $meta ) {
+				return 'missing';
+			}
+			if ( 'failed' !== self::status( $meta ) ) {
+				return 'not_failed';
+			}
+			$this->outbox->remove_submission( $uuid );
+		} finally {
+			$this->outbox->unlock( $lock, $uuid );
+		}
+		SQF_Security::log( $event, array( 'uuid' => $uuid, 'reference' => (string) ( $meta['reference'] ?? '' ) ) );
+		return 'deleted';
 	}
 
 	/**
@@ -141,7 +197,7 @@ final class SQF_Sender {
 			$meta['status']          = 'pending';
 			$meta['attempts']        = 0;
 			$meta['next_attempt_at'] = $now;
-			unset( $meta['last_error'] );
+			unset( $meta['last_error'], $meta['failed_at'] );
 			$this->outbox->update_meta( $uuid, $meta );
 		} finally {
 			$this->outbox->unlock( $lock, $uuid );
@@ -255,7 +311,8 @@ final class SQF_Sender {
 		}
 		$meta['last_error'] = $error;
 		if ( 'failed' === $outcome ) {
-			$meta['status'] = 'failed';
+			$meta['status']    = 'failed';
+			$meta['failed_at'] = (int) $meta['last_attempt_at'];
 			unset( $meta['next_attempt_at'] );
 		} else {
 			$meta['status']          = 'pending';

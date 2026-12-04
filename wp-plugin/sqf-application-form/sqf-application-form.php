@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Sequoia Application Form
  * Description: One application form for all Careers posts. Validates applications on the server, stores accepted ones in a private outbox and delivers them to the HR dashboard. Use the shortcode [sqf_application_form].
- * Version: 0.5.1
+ * Version: 0.5.2
  * Requires at least: 6.8
  * Requires PHP: 8.0
  * Author: Sequoia Fitness and Sports Technology
@@ -11,11 +11,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SQF_PLUGIN_VERSION', '0.5.1' );
+define( 'SQF_PLUGIN_VERSION', '0.5.2' );
 define( 'SQF_PLUGIN_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/class-sqf-config.php';
 require_once __DIR__ . '/includes/class-sqf-security.php';
+require_once __DIR__ . '/includes/class-sqf-rate-limit.php';
 require_once __DIR__ . '/includes/class-sqf-validator.php';
 require_once __DIR__ . '/includes/class-sqf-uploads.php';
 require_once __DIR__ . '/includes/class-sqf-outbox.php';
