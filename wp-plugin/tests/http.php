@@ -45,7 +45,8 @@ t_ok( false === strpos( $r['body'], '(required)' ), 'no "(required)" words left;
 t_ok( ! preg_match( '/\x{2014}|&mdash;|&#8212;/u', $r['body'] ), 'the form shows no long em dashes' );
 t_ok( false === strpos( $r['body'], 'DRAFT &#8211;' ) && false !== strpos( $r['body'], '(DRAFT: to be approved by HR.)' ), 'privacy note uses a colon, not a dash' );
 t_ok( false !== strpos( $r['body'], '>Head Coach - Archery</option>' ), 'job titles show a normal dash, even on a block theme that prettifies dashes' );
-t_ok( false !== strpos( $r['body'], 'mark sheets (file 2)' ), 'second file box of a multi-file upload is labelled "(file 2)"' );
+t_ok( false === strpos( $r['body'], 'mark sheets (file 2)' ) && false === strpos( $r['body'], 'name="doc_experience_1"' ), 'the old Documents-section mark sheet and experience letter boxes are gone' );
+t_eq( preg_match_all( '/<input type="file"[^>]*name="proof_(q_|qa_|exp_)/', $r['body'] ), 21, 'one proof upload under each qualification (6 + 5 extra) and each job (10)' );
 t_ok( substr_count( $r['body'], '(optional)' ) === preg_match_all( '/-subjects">Subjects <span class="sqf-req-note">\(optional\)<\/span><\/label>/', $r['body'] ), '"(optional)" appears only on Subjects boxes inside a starred qualification row' );
 t_ok( (bool) preg_match( '/<label for="sqf-full_name">[^<]*<span class="sqf-req" data-req="always"><span class="sqf-star" aria-hidden="true">\*<\/span><span class="sqf-sr">required<\/span><\/span><\/label>/', $r['body'] ), 'a required field has a red asterisk, read as "required" by screen readers' );
 t_ok( (bool) preg_match( '/Post graduation <span class="sqf-req" data-req="pg"><span class="sqf-star" aria-hidden="true">\*<\/span><span class="sqf-sr">required<\/span> <span class="sqf-req-note">for some posts<\/span>/', $r['body'] ), 'post graduation says which posts need it (until JavaScript applies the chosen post)' );
@@ -95,7 +96,8 @@ if ( $latest ) {
 	t_eq( $record['submitted_ip'], '127.0.0.1', 'submitting IP recorded' );
 	t_ok( (bool) preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $record['submitted_at'] ), 'submission time recorded in UTC' );
 	t_eq( $record['declaration']['version'], 'decl-2026-12-v1-DRAFT', 'declaration version recorded' );
-	t_eq( count( $record['files'] ), 5, 'CV, photo, mark sheet, CTET certificate and signature stored' );
+	t_eq( count( $record['files'] ), 10, 'CV, photo, 5 qualification proofs, 2 job proofs and signature stored' );
+	t_eq( $record['form_version'] ?? null, 'form-spec-2026-12-03', 'new form version recorded' );
 	$mimes = array_column( $record['files'], 'mime', 'slot' );
 	t_eq( $mimes['doc_cv'] ?? null, 'application/pdf', 'stored type comes from content, not the browser' );
 	t_ok( false === stripos( file_get_contents( $latest . '/submission.json' ), 'aadhaar' ), 'no Aadhaar in the stored record' );
@@ -158,9 +160,9 @@ expect_rejected( 'missing photo', submit( fake_application(), $files ), 'Upload 
 $r = submit( fake_application(), standard_files(), null, array( 'sig_data' => fake_signature_data_url( false ) ) );
 expect_rejected( 'blank signature', $r, 'Add your signature' );
 
-$huge = array( 'doc_cv' => array( fixture_write( 'huge.pdf', fake_pdf_of_size( 26500000 ) ), 'cv.pdf' ) );
+$huge = array( 'doc_cv' => array( fixture_write( 'huge.pdf', fake_pdf_of_size( 47500000 ) ), 'cv.pdf' ) );
 $r    = submit( fake_application(), $huge );
-expect_rejected( 'request over post_max_size (25M)', $r, 'Your files are too large in total' );
+expect_rejected( 'request over post_max_size (45M)', $r, 'Your files are too large in total' );
 
 t_eq( count( submissions() ), $count, 'none of the rejected submissions reached the outbox' );
 
@@ -175,7 +177,7 @@ t_eq( count( submissions() ), $count, 'honeypot submission is not stored' );
 t_section( 'Teaching sections for a non-teaching post' );
 $sports = fake_application( array( 'job' => 'coach-badminton', 'email' => 'coach@example.test', 'email_confirm' => 'coach@example.test' ) );
 $files  = standard_files( false );
-$files['doc_bedctet_1'] = array( fixture_write( 'bed2.pdf', fake_pdf() ), 'bed.pdf' );
+$files['proof_q_bed'] = array( fixture_write( 'bed2.pdf', fake_pdf() ), 'bed.pdf' );
 $r      = submit( $sports, $files );
 $ref    = reference_in( follow( $r )['body'] ?? '' );
 t_ok( (bool) $ref, 'sports application accepted' );
@@ -185,7 +187,7 @@ foreach ( submissions() as $dir ) {
 		$record = json_decode( file_get_contents( $dir . '/submission.json' ), true );
 		$levels = array_column( $record['qualifications'], 'level' );
 		t_ok( ! in_array( 'bed', $levels, true ) && ! in_array( 'ctet', $levels, true ), 'B.Ed./CTET answers sent for a sports post are discarded' );
-		t_ok( ! in_array( 'doc_bedctet', array_column( $record['files'], 'slot' ), true ), 'B.Ed./CTET file sent for a sports post is discarded' );
+		t_ok( ! in_array( 'proof_bed', array_column( $record['files'], 'slot' ), true ), 'B.Ed./CTET file sent for a sports post is discarded' );
 		t_eq( count( glob( $dir . '/files/*' ) ), count( $record['files'] ), 'no unrecorded files in the submission folder' );
 	}
 }

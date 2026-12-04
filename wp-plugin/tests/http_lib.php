@@ -77,9 +77,15 @@ function standard_files( $academic = true ) {
 		'doc_cv'    => array( fixture_write( 'cv.pdf', fake_pdf() ), 'Asha CV.pdf' ),
 		'doc_photo' => array( fixture_write( 'photo.jpg', fake_jpeg() ), 'photo.jpg' ),
 	);
+	// One proof under each row fake_application() fills in (form-spec-2026-12-03).
+	$files['proof_q_class_x']    = array( fixture_write( 'x.png', fake_png() ), 'class10.png' );
+	$files['proof_q_class_xii']  = array( fixture_write( 'xii.pdf', fake_pdf() ), 'class12.pdf' );
+	$files['proof_q_graduation'] = array( fixture_write( 'grad.pdf', fake_pdf() ), 'degree.pdf' );
+	$files['proof_exp_0']        = array( fixture_write( 'job1.pdf', fake_pdf() ), 'relieving.pdf' );
+	$files['proof_exp_1']        = array( fixture_write( 'job2.jpg', fake_jpeg() ), 'id-card.jpg' );
 	if ( $academic ) {
-		$files['doc_marksheet_1'] = array( fixture_write( 'marks.png', fake_png() ), 'marks.png' );
-		$files['doc_bedctet_1']   = array( fixture_write( 'ctet.pdf', fake_pdf() ), 'ctet.pdf' );
+		$files['proof_q_bed']  = array( fixture_write( 'bed.pdf', fake_pdf() ), 'bed.pdf' );
+		$files['proof_q_ctet'] = array( fixture_write( 'ctet.pdf', fake_pdf() ), 'ctet.pdf' );
 	}
 	return $files;
 }

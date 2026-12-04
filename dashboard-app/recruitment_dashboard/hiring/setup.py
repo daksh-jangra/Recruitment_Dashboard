@@ -141,9 +141,25 @@ def ensure_sign_in_security():
         frappe.clear_cache()
 
 
+# Largest single file anyone may upload through Frappe's own screens, in MB.
+# The site's max_file_size setting (45 MiB, so a full application fits in one
+# request: frappe/app.py init_request) would otherwise also become the per-file
+# limit for every other upload (frappe/core/api/file.py get_max_file_size).
+# 25 MB is Frappe's usual default. Website files are still limited to 5 MB each
+# by our own checks (ingest_security.py).
+UPLOAD_LIMIT_MB = 25
+
+
+def ensure_upload_limit():
+    if not frappe.db.get_single_value("System Settings", "max_file_size"):
+        frappe.db.set_single_value("System Settings", "max_file_size", UPLOAD_LIMIT_MB)
+        frappe.clear_cache()
+
+
 def after_migrate():
     ensure_roles()
     ensure_sign_in_security()
     ensure_interview_rounds()
     ensure_hrms_reminders_off()
     ensure_no_erpnext_email_footer()
+    ensure_upload_limit()

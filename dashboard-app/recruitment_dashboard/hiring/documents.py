@@ -360,10 +360,15 @@ def document_rows(name):
             sizes[url] = cint(size)
     first = {}
     out = []
+    names = _proof_row_names(name) if any(doc.get(f) for f in _ROW_PROOFS) else {}
     for field, key, label in rules.DOCUMENT_SLOTS:
         url = doc.get(field)
         if not url:
             continue
+        if names.get(field):
+            # "Proof of job 2 (Acme School)": the organisation or qualification
+            # the applicant typed, so HR can see which row the file belongs to.
+            label = f"{label} ({names[field]})"
         state = states.get(field)
         status = state.status if state and state.file_url == url else rules.SCAN_PENDING
         ext = rules.file_type(url)
@@ -378,6 +383,24 @@ def document_rows(name):
             "can_open": status == rules.SCAN_CLEAN and ext is not None,
         })
         first.setdefault(url, label)
+    return out
+
+
+_ROW_PROOFS = tuple(f for f, _k, _l in rules.PROOF_SLOTS if f.startswith(("proof_additional_", "proof_experience_")))
+
+
+def _proof_row_names(name):
+    """proof field -> organisation (jobs) or qualification name (additional rows), in row order."""
+    out = {}
+    jobs = frappe.get_all("Applicant Experience", filters={"parent": name, "parenttype": APPLICANT},
+                          fields=["organization"], order_by="idx asc")
+    for n, row in enumerate(jobs, start=1):
+        out[f"proof_experience_{n}"] = row.organization
+    extra = frappe.get_all("Applicant Qualification",
+                           filters={"parent": name, "parenttype": APPLICANT, "level": "additional"},
+                           fields=["qualification"], order_by="idx asc")
+    for n, row in enumerate(extra, start=1):
+        out[f"proof_additional_{n}"] = row.qualification
     return out
 
 

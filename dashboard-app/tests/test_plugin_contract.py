@@ -44,10 +44,40 @@ class PluginContractTests(unittest.TestCase):
     def test_document_slots_match(self):
         body = php_function_body("document_slots")
         slots = dict(re.findall(r"'(doc_[a-z]+)'\s*=>\s*array\(.*?'count' => ([0-9])", body))
-        self.assertEqual(set(slots) | {"signature"}, set(dashboard.SLOTS))
+        # The dashboard also accepts the proofs and, from the earlier form, the
+        # four document slots removed on 2026-12-03.
+        self.assertEqual(
+            set(slots) | {"signature"} | set(dashboard.PROOF_SLOTS) | set(dashboard.LEGACY_SLOTS),
+            set(dashboard.SLOTS),
+        )
+        self.assertFalse(set(slots) & set(dashboard.LEGACY_SLOTS))
         for slot, count in slots.items():
             with self.subTest(slot=slot):
                 self.assertEqual(int(count), dashboard.SLOTS[slot][1])
+
+    def test_proof_slots_match(self):
+        # SQF_Config::proof_slots(): one per qualification row, additional
+        # qualification and job.
+        keys = re.findall(r"'([a-z_]+)'\s*=>\s*array\( 'label'", php_function_body("qualification_rows"))
+        plugin = (
+            [f"proof_{key}" for key in keys]
+            + [f"proof_additional_{n}" for n in range(1, php_const("MAX_ADDITIONAL_QUALIFICATIONS") + 1)]
+            + [f"proof_experience_{n}" for n in range(1, php_const("MAX_EXPERIENCE_ROWS") + 1)]
+        )
+        self.assertEqual(plugin, list(dashboard.PROOF_SLOTS))
+        self.assertIn("'proof_' . $key_or_number", php_function_body("proof_slot"))
+        self.assertIn("'proof_additional_'", php_function_body("proof_slot"))
+        self.assertIn("'proof_experience_'", php_function_body("proof_slot"))
+
+    def test_current_form_sends_proofs(self):
+        # The dashboard asks for proofs from every form version except the earlier one.
+        version = re.search(r"const FORM_VERSION\s*=\s*'([^']+)'", CONFIG).group(1)
+        self.assertNotIn(version, dashboard.LEGACY_FORM_VERSIONS)
+        # The plugin's sender still delivers applications saved by the earlier form.
+        sender = (PLUGIN / "class-sqf-sender.php").read_text()
+        for slot in dashboard.LEGACY_SLOTS:
+            with self.subTest(slot=slot):
+                self.assertIn(f"'{slot}'", sender)
 
     def test_choices_match(self):
         notice = re.findall(r"'([^']+)'", php_function_body("notice_periods").split("return", 1)[1])

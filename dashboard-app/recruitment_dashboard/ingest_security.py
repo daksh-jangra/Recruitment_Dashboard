@@ -28,8 +28,10 @@ MAX_PAYLOAD_BYTES = 512 * 1024
 
 # Same limits as the plugin (SQF_Config).
 MAX_FILE_BYTES = 5_000_000
-MAX_TOTAL_BYTES = 20_000_000
-MAX_FILES = 10
+# Raised with the proof uploads (form 2026-12-03): CV, photo, signature, up to
+# 11 qualification proofs and 10 job proofs = 24 files.
+MAX_TOTAL_BYTES = 40_000_000
+MAX_FILES = 25
 MAX_IMAGE_PIXELS = 40_000_000
 MAX_ADDITIONAL_QUALIFICATIONS = 5
 MAX_EXPERIENCE_ROWS = 10
@@ -51,6 +53,13 @@ SLOTS = {
     "doc_experience": (0, 2, {PDF, JPEG, PNG}),
     "signature": (1, 1, {JPEG, PNG}),
 }
+# Removed from the form on 2026-12-03 (replaced by one proof per row); still
+# accepted from the earlier form so nothing already saved is lost.
+LEGACY_SLOTS = ("doc_marksheet", "doc_degree", "doc_bedctet", "doc_experience")
+LEGACY_FORM_VERSIONS = frozenset({"form-spec-2026-12-01"})
+
+MAX_ADDITIONAL_PROOFS = 5
+MAX_EXPERIENCE_PROOFS = 10
 
 CATEGORIES = {"academic", "sports", "operations", "technology"}
 BED_CTET = {"required", "optional", "hidden"}
@@ -66,6 +75,16 @@ FIXED_QUALIFICATIONS = {
     "ctet": "CTET",
 }
 QUALIFICATION_LEVELS = set(FIXED_QUALIFICATIONS) | {"additional"}
+
+# One proof under each qualification and job (form 2026-12-03): the mark sheet
+# or certificate, and the proof of work (letter, offer, salary slip or ID card).
+PROOF_SLOTS = (
+    tuple(f"proof_{level}" for level in FIXED_QUALIFICATIONS)
+    + tuple(f"proof_additional_{n}" for n in range(1, MAX_ADDITIONAL_PROOFS + 1))
+    + tuple(f"proof_experience_{n}" for n in range(1, MAX_EXPERIENCE_PROOFS + 1))
+)
+for _slot in PROOF_SLOTS:
+    SLOTS[_slot] = (0, 1, {PDF, JPEG, PNG})
 
 
 class IngestRequestError(Exception):
@@ -414,8 +433,41 @@ def validate_payload(payload, now=None):
         "declaration": declaration,
         "talent_pool_consent": _boolean(payload["talent_pool_consent"], "talent_pool_consent"),
         "submitted_ip": submitted_ip,
-        "files": validate_manifest(payload["files"]),
+        "files": check_proofs(
+            form_version, qualifications, experiences, validate_manifest(payload["files"])
+        ),
     }
+
+
+def expected_proofs(qualifications, experiences):
+    """The proof slots the rows sent need: one per qualification and job."""
+    slots = []
+    additional = 0
+    for row in qualifications:
+        if row["level"] == "additional":
+            additional += 1
+            slots.append(f"proof_additional_{additional}")
+        else:
+            slots.append(f"proof_{row['level']}")
+    slots += [f"proof_experience_{n}" for n in range(1, len(experiences) + 1)]
+    return slots
+
+
+def check_proofs(form_version, qualifications, experiences, files):
+    """The earlier form sends the old document slots and no proofs; every
+    later form sends exactly one proof per qualification and job and none of
+    the old slots."""
+    present = [entry["slot"] for entry in files if entry["slot"] in PROOF_SLOTS]
+    legacy = [entry["slot"] for entry in files if entry["slot"] in LEGACY_SLOTS]
+    if form_version in LEGACY_FORM_VERSIONS:
+        if present:
+            raise _invalid("files.proof")
+        return files
+    if legacy:
+        raise _invalid("files." + legacy[0])
+    if sorted(present) != sorted(expected_proofs(qualifications, experiences)):
+        raise _invalid("files.proof")
+    return files
 
 
 def _qualifications(rows, max_year):
