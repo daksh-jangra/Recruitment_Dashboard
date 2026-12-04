@@ -517,7 +517,7 @@ final class SQF_Validator {
 		if ( ! $multiline ) {
 			$value = $this->collapse( $value );
 		} else {
-			$value = str_replace( "\r\n", "\n", $value );
+			$value = self::trim_spaces( str_replace( "\r\n", "\n", $value ) );
 		}
 		$length = mb_strlen( $value, 'UTF-8' );
 		if ( '' === $value && 0 === $min ) {
@@ -553,8 +553,23 @@ final class SQF_Validator {
 		return $value;
 	}
 
+	/**
+	 * The dashboard's own email rule (Frappe 15 frappe.utils
+	 * EMAIL_MATCH_PATTERN): dot-separated parts of letters, digits and
+	 * !#$%&'*+/=?^_`{|}~- before the @ (no dot at the start or end, no two
+	 * dots together), and a domain of letters, digits and inner hyphens.
+	 * Anything else would pass here but be refused by the dashboard, and the
+	 * application would never arrive (review 2026-12-04).
+	 */
+	const EMAIL_LOCAL  = "[A-Za-z0-9!#$%&'*+\\/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+\\/=?^_`{|}~-]+)*";
+	const EMAIL_DOMAIN = '(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?';
+
 	private function email( $value ) {
-		if ( strlen( $value ) > 140 || ! preg_match( '/^([^@\s<>]{1,64})@([^@\s.<>]+(?:\.[^@\s.<>]+)+)$/', $value, $m ) ) {
+		if (
+			strlen( $value ) > 140
+			|| ! preg_match( '/^(' . self::EMAIL_LOCAL . ')@(' . self::EMAIL_DOMAIN . ')$/D', $value, $m )
+			|| strlen( $m[1] ) > 64
+		) {
 			return null;
 		}
 		$email = $m[1] . '@' . strtolower( $m[2] );
@@ -567,6 +582,17 @@ final class SQF_Validator {
 	// ------------------------------------------------------------------------
 	// Static helpers (unit-tested directly)
 	// ------------------------------------------------------------------------
+
+	/**
+	 * Removes spaces at the start and end, including the invisible ones that
+	 * text copied from Word or a web page often carries (non-breaking space,
+	 * line separator, ideographic space...). PHP's trim() only knows ASCII
+	 * spaces, while the dashboard (Python str.strip) refuses all of these.
+	 */
+	public static function trim_spaces( $value ) {
+		$space = '[\s\x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]';
+		return preg_replace( '/\A' . $space . '+|' . $space . '+\z/u', '', $value ) ?? $value;
+	}
 
 	public static function safe_text( $value, $multiline = false ) {
 		if ( ! mb_check_encoding( $value, 'UTF-8' ) ) {

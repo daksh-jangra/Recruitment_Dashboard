@@ -862,5 +862,32 @@
   "no_copy": 1,
   "read_only": 1,
   "default": "0"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Interview",
+  "module": "Recruitment Dashboard",
+  "name": "Interview-hr_cancel_reason",
+  "fieldname": "hr_cancel_reason",
+  "fieldtype": "Select",
+  "label": "Cancelled Because",
+  "options": "\nrejected\nselected",
+  "insert_after": "hr_sequence",
+  "idx": 55,
+  "no_copy": 1,
+  "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Interview",
+  "module": "Recruitment Dashboard",
+  "name": "Interview-hr_cancelled_at",
+  "fieldname": "hr_cancelled_at",
+  "fieldtype": "Datetime",
+  "label": "Cancelled At",
+  "insert_after": "hr_cancel_reason",
+  "idx": 56,
+  "no_copy": 1,
+  "read_only": 1
  }
 ]

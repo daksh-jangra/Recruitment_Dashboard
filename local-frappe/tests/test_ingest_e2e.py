@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 STACK = HERE.parent
 ROOT = STACK.parent
+ROOT = STACK.parent
 sys.path.insert(0, str(ROOT / "ops"))
 sys.path.insert(0, str(HERE))
 from build_ingest_example import (  # noqa: E402
@@ -601,8 +602,27 @@ def test_secrets_storage():
     print(f"      site_config.json keys: {conf}")
 
 
+def test_shared_email_examples():
+    """wp-plugin/tests/tricky_inputs.json (review 2026-12-04): every address the
+    form accepts must pass Frappe's own check, and every address the form
+    refuses must fail it, so nothing is lost between the two."""
+    cases = json.loads((ROOT / "wp-plugin/tests/tricky_inputs.json").read_text(encoding="utf-8"))
+    # The form lower-cases the domain before sending.
+    sent = [e.split("@")[0] + "@" + e.split("@")[1].lower() for e in cases["emails_accepted"]]
+    verdicts = site(
+        "result = [bool(frappe.utils.validate_email_address(e)) for e in P['accepted']]"
+        " + [bool(frappe.utils.validate_email_address(e)) for e in P['refused']]",
+        accepted=sent, refused=cases["emails_refused"],
+    )
+    accepted, refused = verdicts[:len(sent)], verdicts[len(sent):]
+    record("shared list: every email the form accepts is accepted by the dashboard",
+           all(accepted), str([e for e, ok in zip(sent, accepted) if not ok]))
+    record("shared list: every email the form refuses is also refused by the dashboard",
+           not any(refused), str([e for e, ok in zip(cases["emails_refused"], refused) if ok]))
+
+
 def main():
-    for test in (test_contract, test_closed_job_opening, test_file_permission_hook, test_race,
+    for test in (test_contract, test_shared_email_examples, test_closed_job_opening, test_file_permission_hook, test_race,
                  test_rate_limit, test_rollback_on_file_failure, test_size_limits,
                  test_no_pii_in_logs, test_secrets_storage):
         try:

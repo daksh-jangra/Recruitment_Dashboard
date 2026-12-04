@@ -612,8 +612,183 @@ def test_decisions(b, refs, ctx):
     s, _m = move(b[ADMIN], bref, "Rejected", "Interview", reason="Position filled")
     c = db("result = frappe.db.get_value('Interview', P['i'], 'hr_cancelled')", i=ivb2)
     record("rejecting a candidate cancels their upcoming interviews", s == 200 and c == 1, (s, c))
+    q = held_cancellations(ivb2)
+    record("…the panel's cancellation waits 2 hours; the candidate (email not ticked) is not told",
+           len(q) == 1 and q[0]["recipients"] == [USERS[INTERVIEWER]] and 110 <= q[0]["minutes"] <= 121, q)
+
+
+# --- review 2026-12-04: what stage moves do to open interviews ----------------------------
+
+def place(iv, minutes_from_now, length=30):
+    """Move an interview to start `minutes_from_now` minutes from now (negative = already started)."""
+    db("""from datetime import timedelta
+from frappe.utils import now_datetime
+start = now_datetime() + timedelta(minutes=P['m'])
+end = start + timedelta(minutes=P['l'])
+frappe.db.set_value('Interview', P['i'], {'scheduled_on': start.date(), 'from_time': start.strftime('%H:%M:00'),
+    'to_time': end.strftime('%H:%M:00') if end.date() == start.date() else '23:59:00',
+    'hr_reminded_day': 0, 'hr_reminded_hour': 0}, update_modified=False)
+frappe.db.commit()""", i=iv, m=minutes_from_now, l=length)
+
+
+def reset(ref, stage):
+    """Remove the applicant's interviews and waiting emails; set the stage."""
+    db("""for iv in frappe.get_all('Interview', filters={'job_applicant': P['r']}, pluck='name'):
+    for fb in frappe.get_all('Interview Feedback', filters={'interview': iv}, pluck='name'):
+        frappe.db.delete('Skill Assessment', {'parent': fb})
+        frappe.db.delete('Interview Feedback', fb)
+    for q in frappe.get_all('Email Queue', filters={'reference_doctype': 'Interview', 'reference_name': iv}, pluck='name'):
+        frappe.db.delete('Email Queue Recipient', {'parent': q})
+        frappe.db.delete('Email Queue', q)
+    frappe.db.delete('Interview Detail', {'parent': iv})
+    frappe.db.delete('Interview', iv)
+for q in frappe.get_all('Email Queue', filters={'reference_doctype': 'Job Applicant', 'reference_name': P['r']}, pluck='name'):
+    frappe.db.delete('Email Queue Recipient', {'parent': q})
+    frappe.db.delete('Email Queue', q)
+frappe.db.set_value('Job Applicant', P['r'], {'hr_stage': P['s'], 'status': 'Open'}, update_modified=False)
+frappe.db.commit()""", r=ref, s=stage)
+
+
+def held_cancellations(iv):
+    """Unsent emails for an interview that wait for later: recipients and minutes until they go."""
+    return db("""from frappe.utils import now_datetime
+result = []
+for q in frappe.get_all('Email Queue', filters={'reference_doctype': 'Interview', 'reference_name': P['i'], 'status': 'Not Sent'},
+                        fields=['name', 'send_after']):
+    if q.send_after and q.send_after > now_datetime():
+        result.append({'recipients': frappe.get_all('Email Queue Recipient', filters={'parent': q.name}, pluck='recipient'),
+                       'minutes': round((q.send_after - now_datetime()).total_seconds() / 60)})""", i=iv)
+
+
+def interview_state(iv):
+    return db("result = frappe.db.get_value('Interview', P['i'], ['docstatus', 'status', 'hr_cancelled', 'hr_cancel_reason'], as_dict=True)", i=iv)
+
+
+def schedule_b(b, bref, round_name, minutes_from_now, **over):
+    s, m = post(b[ADMIN], "schedule_interview", form(bref, round=round_name, date=TODAY, start="23:00", end="23:30",
+                                                      interviewers=json.dumps([USERS[INTERVIEWER]]), send_invite="0", **over))
+    iv = (m or {}).get("interview")
+    if iv:
+        place(iv, minutes_from_now)
+    return s, iv
+
+
+def row_for(b, ref, iv):
+    s, d, _ = get_json(b[ADMIN], "get_applicant", {"reference": ref})
+    rows = [r for r in (d or {}).get("interviews") or [] if r["interview"] == iv]
+    return (rows[0] if rows else {}), (d or {}).get("stage_options") or {}
+
+
+def test_moves_and_open_interviews(b, refs, ctx):
+    print("\n## Stage moves and open interviews (review 2026-12-04)")
+    bref = refs["b"]
+
+    # 1. Reject, then undo within 2 hours: nobody hears anything.
+    reset(bref, "Interview")
+    _s, done = schedule_b(b, bref, "Demo class", -60)      # took place an hour ago
+    _s, ahead = schedule_b(b, bref, "Panel", 24 * 60)       # tomorrow
+    _row, opts = row_for(b, bref, ahead)
+    record("the Reject box knows: 1 interview ahead, 1 that took place",
+           opts.get("interviews_ahead") == 1 and opts.get("interviews_done") == 1, opts)
+    clear_mail()
+    s, _m = move(b[ADMIN], bref, "Rejected", "Interview", reason="Position filled")
+    record("reject (email not ticked)", s == 200, s)
+    record("the interview that took place is NOT cancelled; it stays with its feedback",
+           {k: v or None for k, v in interview_state(done).items()} == {"docstatus": None, "status": "Pending", "hr_cancelled": None, "hr_cancel_reason": None},
+           interview_state(done))
+    record("the interview ahead is cancelled, marked as cancelled by the rejection",
+           interview_state(ahead)["hr_cancelled"] == 1 and interview_state(ahead)["hr_cancel_reason"] == "rejected",
+           interview_state(ahead))
+    q = held_cancellations(ahead)
+    record("the panel's cancellation waits 2 hours; nothing to the candidate",
+           len(q) == 1 and q[0]["recipients"] == [USERS[INTERVIEWER]] and 110 <= q[0]["minutes"] <= 121, q)
+    row, _o = row_for(b, bref, done)
+    record("the past interview shows as closed, cannot be decided or changed",
+           row.get("status") == "Closed (candidate Rejected)" and not row.get("can_decide") and not row.get("can_change"), row)
+    s, _m = post(b[ADMIN], "decide_interview", {"interview": done, "decision": "select"})
+    record("…deciding it through the API is refused", s == 417, s)
+    s, d, _ = get_json(b[ADMIN], "list_interviews")
+    tabs = (d or {}).get("tabs") or {}
+    record("…it is under Past, not Waiting for feedback or decision",
+           any(r["interview"] == done for r in tabs.get("past", []))
+           and not any(r["interview"] == done for k in ("feedback", "decision", "upcoming") for r in tabs.get(k, [])))
+    _row, opts = row_for(b, bref, ahead)
+    record("the Undo box knows 1 interview would come back", opts.get("interviews_restorable") == 1, opts)
+    s, m = move(b[ADMIN], bref, "undo", "Rejected", details="Rejected by mistake")
+    record("undo within 2 hours: back to Interview", s == 200 and stage_of(bref)["hr_stage"] == "Interview", (s, m))
+    record("the cancelled interview is back", interview_state(ahead)["hr_cancelled"] == 0
+           and not interview_state(ahead)["hr_cancel_reason"], interview_state(ahead))
+    record("the waiting cancellation was withdrawn", held_cancellations(ahead) == [], held_cancellations(ahead))
+    time.sleep(3)
+    db("import frappe.email.queue\nfrappe.email.queue.flush()\nfrappe.db.commit()")
+    record("nobody received anything", mail("/api/v1/messages?limit=5")["messages_count"] == 0)
+    row, _o = row_for(b, bref, done)
+    record("the past interview can be decided again", row.get("can_decide") is True, row)
+    record("history: Interview restored", any("rejection undone" in (e["detail"] or "") for e in events(bref, "Interview restored")))
+
+    # 2. Interview less than 2 hours away, email ticked: told now; undo sends "going ahead".
+    place(ahead, 60)
+    clear_mail()
+    s, _m = move(b[ADMIN], bref, "Rejected", "Interview", reason="Position filled", send_email="1")
     msgs = wait_mail(2)
-    record("…and everyone invited gets the cancellation", len(msgs) == 2 and all("METHOD:CANCEL" in m["ics"] for m in msgs), len(msgs))
+    by = {m["to"][0]: m for m in msgs if "METHOD:CANCEL" in m["ics"]}
+    record("interview within 2 hours: panel and candidate get the cancellation straight away",
+           sorted(by) == sorted([EMAILS["b"], USERS[INTERVIEWER]]), [m["subject"] for m in msgs])
+    clear_mail()
+    s, _m = move(b[ADMIN], bref, "undo", "Rejected", details="Rejected by mistake")
+    msgs = wait_mail(2)
+    record("undo after they were told: both get a new invitation (going ahead)",
+           sorted(m["to"][0] for m in msgs) == sorted([EMAILS["b"], USERS[INTERVIEWER]])
+           and all("METHOD:REQUEST" in m["ics"] and "going ahead" in m["subject"] for m in msgs),
+           [(m["to"], m["subject"]) for m in msgs])
+    cand = [m for m in msgs if m["to"][0] == EMAILS["b"]]
+    record("…the candidate is told to ignore the cancellation", bool(cand) and "going ahead as planned" in cand[0]["text"] + cand[0]["html"])
+    record("…and the 'not selected' email waiting for them was withdrawn",
+           db("result = frappe.db.count('Email Queue', {'reference_doctype': 'Job Applicant', 'reference_name': P['r'], 'status': 'Not Sent'})", r=bref) == 0)
+
+    # 3. Select by button: the interview that took place closes as cleared, the one ahead is cancelled now.
+    place(ahead, 24 * 60)
+    _row, opts = row_for(b, bref, ahead)
+    clear_mail()
+    s, _m = move(b[ADMIN], bref, "Selected", "Interview")
+    record("Select by button from Interview", s == 200 and stage_of(bref)["hr_stage"] == "Selected", s)
+    record("the interview that took place is closed as cleared",
+           interview_state(done)["docstatus"] == 1 and interview_state(done)["status"] == "Cleared", interview_state(done))
+    record("the interview ahead is cancelled (marked: candidate selected)",
+           interview_state(ahead)["hr_cancelled"] == 1 and interview_state(ahead)["hr_cancel_reason"] == "selected", interview_state(ahead))
+    msgs = wait_mail(2)
+    cand = [m for m in msgs if m["to"][0] == EMAILS["b"]]
+    record("everyone is told now; the candidate hears it is no longer needed",
+           len(msgs) == 2 and bool(cand) and "no longer needed" in cand[0]["text"] + cand[0]["html"], [m["subject"] for m in msgs])
+    s, d, _ = get_json(b[ADMIN], "list_interviews")
+    record("nothing of theirs is left waiting for feedback or a decision",
+           not any(r["reference"] == bref for k in ("feedback", "decision") for r in (d or {}).get("tabs", {}).get(k, [])))
+
+    # 4. On hold: interviews stay open and can still be decided.
+    reset(bref, "Interview")
+    _s, done = schedule_b(b, bref, "Demo class", -60)
+    _s, ahead = schedule_b(b, bref, "Panel", 24 * 60)
+    s, _m = move(b[ADMIN], bref, "On hold", "Interview")
+    record("On hold keeps the interviews open", s == 200 and interview_state(done)["hr_cancelled"] == 0
+           and interview_state(ahead)["hr_cancelled"] == 0, s)
+    row, _o = row_for(b, bref, done)
+    record("…and the one that took place can still be decided", row.get("can_decide") is True, row)
+    clear_mail()
+    s, m = post(b[MANAGER], "decide_interview", {"interview": done, "decision": "select"})
+    record("deciding Select while On hold works: candidate Selected", s == 200 and stage_of(bref)["hr_stage"] == "Selected", (s, m))
+    record("…and the other interview is closed too (cancelled, candidate selected)",
+           interview_state(ahead)["hr_cancel_reason"] == "selected", interview_state(ahead))
+
+    # 5. No reminders and no Home counts for an interview whose candidate has moved on.
+    reset(bref, "Interview")
+    _s, soon = schedule_b(b, bref, "Panel", 30, remind_day="1", remind_hour="1")
+    db("frappe.db.set_value('Job Applicant', P['r'], 'hr_stage', 'Offer sent', update_modified=False)\nfrappe.db.commit()", r=bref)
+    sent = db("from recruitment_dashboard.hiring import interviews\nresult = interviews.send_reminders()\nfrappe.db.commit()")
+    record("no reminders for an interview whose candidate has moved on", sent == 0, sent)
+    s, d, _ = get_json(b[ADMIN], "get_home")
+    today_refs = [r.get("reference") for r in (d or {}).get("interviews_today") or []]
+    record("…and it is not in Home's interviews today", s == 200 and bref not in today_refs, today_refs)
+    reset(bref, "Rejected")
 
 
 def test_access_expiry(b, refs, ctx):
@@ -667,7 +842,8 @@ def main():
         for test in (test_settings, lambda: test_stage_moves(b, refs), lambda: test_schedule(b, refs, ctx),
                      lambda: test_lists(b, refs, ctx), lambda: test_interviewer_view(b, refs, ctx),
                      lambda: test_feedback(b, refs, ctx), lambda: test_change_cancel(b, refs, ctx),
-                     lambda: test_decisions(b, refs, ctx), lambda: test_access_expiry(b, refs, ctx)):
+                     lambda: test_decisions(b, refs, ctx), lambda: test_moves_and_open_interviews(b, refs, ctx),
+                     lambda: test_access_expiry(b, refs, ctx)):
             try:
                 test()
             except Exception as exc:  # report and continue

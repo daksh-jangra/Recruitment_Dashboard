@@ -1,0 +1,29 @@
+{
+  "_about": "Shared examples (review 2026-12-04). The form plugin (wp-plugin/tests/unit.php) and the dashboard (dashboard-app/tests/test_plugin_contract.py, local-frappe/tests/test_ingest_e2e.py) must agree on every one, so an answer the form accepts is never refused by the dashboard. Fake data only.",
+  "emails_accepted": [
+    "asha.test@example.test",
+    "a+jobs@example.co.in",
+    "o'neil@example.test",
+    "first_last-2@sub.example.org",
+    "UPPER.Case@Example.TEST"
+  ],
+  "emails_refused": [
+    "name.@example.test",
+    ".name@example.test",
+    "a..b@example.test",
+    "a@-example.test",
+    "a@example-.test",
+    "a@example",
+    "a b@example.test",
+    "äsha@example.test",
+    "asha@ex_ample.test",
+    "asha@@example.test"
+  ],
+  "multiline_cleaned": [
+    {"typed": "Physics, Maths ", "sent": "Physics, Maths"},
+    {"typed": "　Physics", "sent": "Physics"},
+    {"typed": "Physics ", "sent": "Physics"},
+    {"typed": " Physics, Maths  ", "sent": "Physics, Maths"},
+    {"typed": "Physics\r\nChemistry  ", "sent": "Physics\nChemistry"}
+  ]
+}

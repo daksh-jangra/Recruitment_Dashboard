@@ -236,10 +236,24 @@ final class SQF_Uploads {
 				$this->error( $id, "The file for {$label} is password-protected. Upload a version without a password." );
 				return null;
 			}
+			// The dashboard refuses PDFs with scripts, fillable XFA forms or
+			// embedded media (ingest_security.inspect_pdf). Say so here, so
+			// the applicant can fix it, instead of a "thank you" for an
+			// application that never arrives (review 2026-12-04).
+			if ( self::pdf_has_active_content( $content ) ) {
+				$this->error( $id, "The file for {$label} has fillable or interactive parts. Print it to PDF (or save it as a plain PDF) and upload that." );
+				return null;
+			}
 		} else {
 			$info = @getimagesizefromstring( $content ); // phpcs:ignore -- invalid images return false.
 			if ( ! $info || $info[0] < 1 || $info[1] < 1 || $info[0] * $info[1] > self::MAX_IMAGE_PIXELS ) {
 				$this->error( $id, $type_message );
+				return null;
+			}
+			// The dashboard decodes every image completely and refuses damaged
+			// or cut-off ones (PIL Image.load); getimagesize reads only the header.
+			if ( ! self::image_decodes( $content ) ) {
+				$this->error( $id, "The file for {$label} is damaged or incomplete. Upload it again, or take a new photo or scan." );
 				return null;
 			}
 			if ( $blank_check && ! self::has_ink( $content ) ) {
@@ -344,6 +358,168 @@ final class SQF_Uploads {
 		return (bool) preg_match( '#/Encrypt\s*(?:[0-9]+\s+[0-9]+\s+R|<<)#', $content );
 	}
 
+	/** PDF names the dashboard treats as active content (ingest_security._PDF_ACTIVE_KEYS and actions). */
+	const PDF_ACTIVE_NAMES = '#/(?:JS|JavaScript|RichMedia|XFA|Launch)(?=[\s/<>\[\]()%{}]|$)#';
+	/** Largest object stream inflated when looking for active content. */
+	const PDF_MAX_INFLATED = 20000000;
+
+	/**
+	 * True if the PDF contains a script, an XFA (fillable) form, embedded
+	 * media or a launch action: the names the dashboard looks for. Checks the
+	 * PDF's own structure (text outside streams) and its compressed object
+	 * streams, where modern PDFs keep most of their dictionaries. Page and
+	 * image data are not searched: short names can occur there by chance.
+	 * The dashboard still makes the final, full check.
+	 */
+	public static function pdf_has_active_content( $content ) {
+		if ( preg_match( '#/JavaScript(?=[\s/<>\[\]()%{}]|$)#', $content ) ) {
+			return true; // Same raw backstop as the dashboard.
+		}
+		$outside = '';
+		$offset  = 0;
+		$length  = strlen( $content );
+		while ( $offset < $length ) {
+			$start = self::stream_start( $content, $offset );
+			if ( null === $start ) {
+				$outside .= substr( $content, $offset );
+				break;
+			}
+			list( $keyword, $data ) = $start;
+			$end = strpos( $content, 'endstream', $data );
+			if ( false === $end ) {
+				$outside .= substr( $content, $offset );
+				break;
+			}
+			$dict     = substr( $content, max( $offset, $keyword - 2048 ), $keyword - max( $offset, $keyword - 2048 ) );
+			$outside .= substr( $content, $offset, $keyword - $offset );
+			if ( preg_match( '#/Type\s*/ObjStm#', $dict ) && preg_match( '#/FlateDecode#', $dict ) ) {
+				$inflated = @gzuncompress( rtrim( substr( $content, $data, $end - $data ), "\r\n" ), self::PDF_MAX_INFLATED ); // phpcs:ignore -- false on bad data.
+				if ( false === $inflated ) {
+					$inflated = @gzinflate( substr( rtrim( substr( $content, $data, $end - $data ), "\r\n" ), 2 ), self::PDF_MAX_INFLATED ); // phpcs:ignore
+				}
+				if ( is_string( $inflated ) && preg_match( self::PDF_ACTIVE_NAMES, $inflated ) ) {
+					return true;
+				}
+			}
+			$offset = $end + 9;
+		}
+		return (bool) preg_match( self::PDF_ACTIVE_NAMES, $outside );
+	}
+
+	/** Next "stream" keyword at or after $offset followed by an end of line: [keyword position, data position]. */
+	private static function stream_start( $content, $offset ) {
+		while ( false !== ( $at = strpos( $content, 'stream', $offset ) ) ) {
+			$offset = $at + 6;
+			if ( $at >= 3 && 'end' === substr( $content, $at - 3, 3 ) ) {
+				continue; // "endstream".
+			}
+			if ( "\r\n" === substr( $content, $at + 6, 2 ) ) {
+				return array( $at, $at + 8 );
+			}
+			if ( "\n" === substr( $content, $at + 6, 1 ) || "\r" === substr( $content, $at + 6, 1 ) ) {
+				return array( $at, $at + 7 );
+			}
+		}
+		return null;
+	}
+
+	/** Makes room to decode a large phone photo (up to MAX_IMAGE_PIXELS) in GD. */
+	private static function raise_image_memory() {
+		if ( function_exists( 'wp_raise_memory_limit' ) ) {
+			wp_raise_memory_limit( 'image' ); // WordPress's own limit for image work (WP_MAX_MEMORY_LIMIT, 256 MB by default).
+		}
+	}
+
+	/**
+	 * True if GD can decode the whole image without complaint. GD still
+	 * returns a cut-off JPEG (grey at the bottom) and only warns "Premature
+	 * end of JPEG file", so any warning while decoding counts as a failure,
+	 * as it does for the dashboard's reader.
+	 */
+	public static function image_decodes( $content ) {
+		if ( 0 === strncmp( $content, "\xFF\xD8", 2 ) && ! self::jpeg_is_complete( $content ) ) {
+			return false;
+		}
+		if ( ! function_exists( 'imagecreatefromstring' ) ) {
+			return true; // TODO(verify): GD is required on the live host for this check.
+		}
+		self::raise_image_memory();
+		$previous = ini_get( 'gd.jpeg_ignore_warning' );
+		ini_set( 'gd.jpeg_ignore_warning', '0' ); // phpcs:ignore -- restored below; makes libjpeg report damage.
+		$warned = false;
+		set_error_handler(
+			static function () use ( &$warned ) {
+				$warned = true;
+				return true; // Handled: nothing reaches the log or the page.
+			}
+		);
+		try {
+			$image = imagecreatefromstring( $content );
+		} finally {
+			restore_error_handler();
+			ini_set( 'gd.jpeg_ignore_warning', false === $previous ? '1' : $previous ); // phpcs:ignore
+		}
+		if ( $image ) {
+			imagedestroy( $image );
+		}
+		return $image && ! $warned;
+	}
+
+	/**
+	 * True if the JPEG's segments lead all the way to its end marker (EOI).
+	 * A photo cut off during upload or copying stops inside its image data.
+	 * Walks the segments by their lengths, so a thumbnail inside the EXIF
+	 * data does not count, and bytes after the end marker (some phones add
+	 * their own) are allowed, as the dashboard's reader allows them.
+	 */
+	public static function jpeg_is_complete( $content ) {
+		$length = strlen( $content );
+		$at     = 2; // After SOI.
+		while ( $at + 2 <= $length ) {
+			if ( "\xFF" !== $content[ $at ] ) {
+				return false;
+			}
+			$marker = ord( $content[ $at + 1 ] );
+			if ( 0xFF === $marker ) {
+				++$at; // Fill byte.
+				continue;
+			}
+			if ( 0xD9 === $marker ) {
+				return true; // EOI.
+			}
+			if ( 0x01 === $marker || ( $marker >= 0xD0 && $marker <= 0xD7 ) ) {
+				$at += 2; // Markers without a length.
+				continue;
+			}
+			if ( $at + 4 > $length ) {
+				return false;
+			}
+			$segment = unpack( 'n', substr( $content, $at + 2, 2 ) )[1];
+			if ( $segment < 2 ) {
+				return false;
+			}
+			$at += 2 + $segment;
+			if ( 0xDA === $marker ) {
+				// Image data follows until the next marker that is not a
+				// stuffed 0xFF00 or a restart marker (0xFFD0-0xFFD7).
+				while ( true ) {
+					$next = strpos( $content, "\xFF", $at );
+					if ( false === $next || $next + 1 >= $length ) {
+						return false; // Data ends before the end marker.
+					}
+					$byte = ord( $content[ $next + 1 ] );
+					if ( 0x00 === $byte || ( $byte >= 0xD0 && $byte <= 0xD7 ) || 0xFF === $byte ) {
+						$at = $next + ( 0xFF === $byte ? 1 : 2 );
+						continue;
+					}
+					$at = $next;
+					break;
+				}
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * True if the image has at least a few dark, opaque pixels (spec H4: the
 	 * signature must not be blank). Samples about 40,000 pixels.
@@ -352,6 +528,7 @@ final class SQF_Uploads {
 		if ( ! function_exists( 'imagecreatefromstring' ) ) {
 			return true; // TODO(verify): GD is required on the live host for this check.
 		}
+		self::raise_image_memory();
 		$image = @imagecreatefromstring( $content ); // phpcs:ignore -- returns false on bad data.
 		if ( ! $image ) {
 			return false;

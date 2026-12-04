@@ -90,7 +90,36 @@ final class SQF_Delivery {
 		if ( null !== self::config_error() ) {
 			return null;
 		}
-		return new SQF_Sender( self::outbox(), self::url(), self::secret(), array( __CLASS__, 'transport' ) );
+		return ( new SQF_Sender( self::outbox(), self::url(), self::secret(), array( __CLASS__, 'transport' ) ) )
+			->on_failed( array( __CLASS__, 'alert_failed' ) );
+	}
+
+	/**
+	 * Emails a short alert when an application cannot be delivered, so it is
+	 * never lost silently (review 2026-12-04). Reference and reason code
+	 * only: no applicant details. Sent to SQF_DELIVERY_ALERT_EMAIL (set in
+	 * wp-config.php; for example the HR team's address), or else to the
+	 * site's administration email address.
+	 */
+	public static function alert_failed( $reference, $reason ) {
+		$to = defined( 'SQF_DELIVERY_ALERT_EMAIL' ) && is_email( SQF_DELIVERY_ALERT_EMAIL )
+			? SQF_DELIVERY_ALERT_EMAIL
+			: get_option( 'admin_email' );
+		if ( ! is_email( $to ) ) {
+			return;
+		}
+		$reference = preg_replace( '/[^A-Z0-9-]/', '', strtoupper( (string) $reference ) );
+		$reason    = preg_replace( '/[^a-z0-9_]/', '', strtolower( (string) $reason ) );
+		$subject   = sprintf( 'Application %s could not be delivered to the HR dashboard', $reference );
+		$body      = implode(
+			"\n\n",
+			array(
+				sprintf( 'The job application with reference %s was received on the website, but it could not be delivered to the HR dashboard (reason code: %s).', $reference, $reason ),
+				'The application is kept safely on the website. A website administrator can see it under Tools > Application delivery and send it again once the cause is fixed.',
+				'For privacy, this email contains no applicant details.',
+			)
+		);
+		wp_mail( $to, $subject, $body );
 	}
 
 	/**

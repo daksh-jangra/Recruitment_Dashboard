@@ -119,8 +119,28 @@ $outbox->remove_submission( $uuid );
 t_section( 'Delivery: Tools > Application delivery' );
 list( $uuid, $ref ) = new_submission();
 $GLOBALS['sqf_http']['answers'] = array( http_answer( 422, '{"exc_type":"IngestHTTPError"}' ) );
+$mails = array();
+$catch = static function ( $short, $atts ) use ( &$mails ) {
+	$mails[] = $atts;
+	return true; // Captured: nothing is really sent.
+};
+add_filter( 'pre_wp_mail', $catch, 10, 2 );
 SQF_Delivery::run_one( $uuid );
+remove_filter( 'pre_wp_mail', $catch, 10 );
 t_eq( $outbox->find( $uuid )['status'] ?? '', 'failed', 'setup: a refused application is marked failed' );
+// Review 2026-12-04: a refused application is never lost silently.
+t_eq( count( $mails ), 1, 'one alert email when an application cannot be delivered' );
+$mail = $mails[0] ?? array( 'to' => '', 'subject' => '', 'message' => '' );
+$expected_to = defined( 'SQF_DELIVERY_ALERT_EMAIL' ) ? SQF_DELIVERY_ALERT_EMAIL : get_option( 'admin_email' );
+t_eq( $mail['to'], $expected_to, 'sent to the alert address (or the site administrator)' );
+t_ok( false !== strpos( $mail['subject'], $ref ) && false !== strpos( $mail['message'], 'http_422' ) && false !== strpos( $mail['message'], 'Tools > Application delivery' ), 'the alert names the reference, the reason and where to resend it' );
+$mail_leaks = array();
+foreach ( array( 'Testkumari', 'asha.test@', '9876543210', '122001', 'Fake Street', '1994-05-17', SQF_INGEST_HMAC_SECRET ) as $pii ) {
+	if ( false !== stripos( $mail['subject'] . $mail['message'], $pii ) ) {
+		$mail_leaks[] = SQF_INGEST_HMAC_SECRET === $pii ? '(secret)' : $pii;
+	}
+}
+t_ok( array() === $mail_leaks, 'the alert contains no applicant data and never the secret', implode( ', ', $mail_leaks ) );
 
 wp_set_current_user( 0 );
 t_eq( SQF_Delivery::process_action( array( 'task' => 'deliver_now', '_wpnonce' => wp_create_nonce( 'sqf_deliver_now' ) ) ), 'forbidden', 'logged-out visitors cannot run deliveries' );

@@ -388,7 +388,7 @@ AUDIT_KINDS = {
     "documents": ("Document opened", "Document downloaded", "Application record opened",
                   "Application record created", "Document held by virus scan"),
     "notes": ("Note added",),
-    "interviews": ("Interview scheduled", "Interview changed", "Interview cancelled",
+    "interviews": ("Interview scheduled", "Interview changed", "Interview cancelled", "Interview restored",
                    "Interview feedback given", "Interview decided", "Interview invitation sent"),
     "emails": ("Email sent", "Email held", "Email withdrawn", "Applied again"),
     "deleted": ("Application deleted",),
@@ -555,6 +555,11 @@ STAGE_MOVES = {
 RETURNABLE_STAGES = ("New", "Under review", "Shortlisted", "Interview", "Selected", "Offer sent")
 # Stages from which an interview may be scheduled.
 SCHEDULABLE_STAGES = ("Shortlisted", "Interview")
+# Stages in which an applicant's open interviews are still live: they get
+# reminders, feedback and a decision (review 2026-12-04: "On hold" keeps them
+# open and decidable). In any other stage an open interview is shown as
+# closed and is not counted, reminded or decided.
+INTERVIEW_STAGES = ("Interview", "On hold")
 
 # HRMS's own Job Applicant status kept in step with our stage (plan section 3).
 HRMS_STATUS = {

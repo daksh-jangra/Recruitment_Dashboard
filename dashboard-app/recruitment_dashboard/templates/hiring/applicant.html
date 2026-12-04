@@ -179,6 +179,7 @@
         <span class="hint">Seen by the HR team only. Do not write phone numbers here.</span>
       </div>
       <label class="check" id="mv-email-field" hidden><input type="checkbox" id="mv-email" checked> <span id="mv-email-text"></span></label>
+      <p class="small muted" id="mv-interviews" hidden></p>
       <p class="small" id="mv-error" style="color:var(--accent-text)" role="alert"></p>
     </div>
     <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="mv-confirm"></button></div>
@@ -201,7 +202,7 @@
       </div>
       <label class="check"><input type="checkbox" id="rej-email" checked> Send the applicant the standard "not selected" email</label>
       <p class="small muted" style="margin-top:4px">It goes out after 2 hours, so undoing the rejection before then stops it. It never gives the reason.</p>
-      <p class="small muted" id="rej-interviews" hidden>Their upcoming interviews will be cancelled, and everyone invited is told.</p>
+      <p class="small muted" id="rej-interviews" hidden></p>
       <p class="small" id="rej-error" style="color:var(--accent-text)" role="alert"></p>
     </div>
     <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-danger" id="rej-confirm">Reject</button></div>
