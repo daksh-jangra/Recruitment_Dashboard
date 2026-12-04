@@ -156,8 +156,31 @@ def ensure_upload_limit():
         frappe.clear_cache()
 
 
+# The sign-in page (Frappe's /login): heading "Login to Sequoia Dashboard"
+# and the Sequoia logo instead of ERPNext's. Frappe reads these from Website
+# Settings first (frappe/www/login.py: app_name; navbar_settings.get_app_logo:
+# app_logo; website_settings.get_website_settings: splash_image, the picture
+# shown for a moment after signing in, and favicon, the browser-tab icon).
+# Without them it falls back to ERPNext's hooks (app_logo_url, website_context).
+SEQUOIA_LOGO = "/assets/recruitment_dashboard/hiring/sequoia-logo.png"
+SIGN_IN_PAGE = {
+    "app_name": "Sequoia Dashboard",
+    "app_logo": SEQUOIA_LOGO,
+    "splash_image": SEQUOIA_LOGO,
+    "favicon": SEQUOIA_LOGO,
+}
+
+
+def ensure_sign_in_page():
+    settings = frappe.get_single("Website Settings")
+    if any(settings.get(field) != value for field, value in SIGN_IN_PAGE.items()):
+        settings.update(SIGN_IN_PAGE)
+        settings.save(ignore_permissions=True)  # on_update clears the website cache
+
+
 def after_migrate():
     ensure_roles()
+    ensure_sign_in_page()
     ensure_sign_in_security()
     ensure_interview_rounds()
     ensure_hrms_reminders_off()

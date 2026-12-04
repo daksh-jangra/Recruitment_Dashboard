@@ -15,8 +15,9 @@ Steps:
      password, no API keys, no welcome email.
   5. Create departments, designations and one Job Opening per plugin post,
      named by the plugin's post ID (Document.insert(set_name=...)).
-  6. HR screen (phase 3): create the four HR roles (no Desk access), name the
-     site "Sequoia HR" on the sign-in page, switch off self sign-up, and
+  6. HR screen (phase 3): create the four HR roles (no Desk access), switch off
+     self sign-up (the sign-in page's name and logo are set by the app's
+     after_migrate, hiring/setup.py ensure_sign_in_page), and
      create fake test users: one per HR role plus one with no role. Their
      shared password is HIRING_TEST_PASSWORD from the gitignored .env.
   7. Fake applications for the HR screen (phase 3, checkpoint 3): 60 varied
@@ -241,10 +242,9 @@ def ensure_hiring_screen():
     say("HR roles: Hiring Admin, Hiring Manager, Hiring Interviewer, Hiring Auditor (no Desk access)")
 
     settings = frappe.get_doc("Website Settings")
-    settings.app_name = "Sequoia HR"
     settings.disable_signup = 1
     settings.save()
-    say("sign-in page: named Sequoia HR, self sign-up off")
+    say("sign-in page: self sign-up off")
 
 
 def ensure_hr_test_users():
