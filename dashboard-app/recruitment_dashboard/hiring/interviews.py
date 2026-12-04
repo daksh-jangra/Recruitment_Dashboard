@@ -107,6 +107,27 @@ def open_interviews(name):
         DOCTYPE, filters={"job_applicant": name, "docstatus": 0, "hr_cancelled": 0}, pluck="name")]
 
 
+def stage_of(name):
+    return frappe.db.get_value(applicants.DOCTYPE, name, "hr_stage") or "New"
+
+
+def is_live(doc, stage=None):
+    """Open, and the applicant is still in a stage where interviews go ahead
+    (Interview or On hold). Otherwise it is shown as closed."""
+    return is_open(doc) and (stage or stage_of(doc.job_applicant)) in rules.INTERVIEW_STAGES
+
+
+def has_started(doc, now=None):
+    return starts_at(doc) <= (now or now_datetime())
+
+
+def open_split(name, now=None):
+    """(open interviews that have started, open interviews still ahead)."""
+    docs = open_interviews(name)
+    now = now or now_datetime()
+    return [d for d in docs if has_started(d, now)], [d for d in docs if not has_started(d, now)]
+
+
 # --- checking the schedule form ----------------------------------------------------
 
 def _clean(data, applicant):
@@ -212,7 +233,7 @@ def schedule(name, data):
 
 
 def change(doc, data):
-    if not is_open(doc):
+    if not is_live(doc):
         frappe.throw("This interview can no longer be changed.", frappe.ValidationError)
     applicant = _applicant(doc.job_applicant)
     data = dict(data)
@@ -245,15 +266,101 @@ def change(doc, data):
     return doc
 
 
-def cancel(doc, note=None):
+def cancel(doc, note=None, why=None, hold=False, tell_candidate=True):
+    """Cancel an open interview and send the calendar cancellations.
+
+    why: "rejected" or "selected" when a stage move cancels it ("" when HR
+    cancels it by hand); an undone rejection restores the "rejected" ones.
+    hold: messages wait REJECTION_HOLD (2 hours, as the "not selected"
+    email), unless the interview starts within that time; then they go now
+    so nobody turns up. tell_candidate: False when HR unticked "send email"."""
+    from recruitment_dashboard.hiring import notify
+
     if not is_open(doc):
         frappe.throw("This interview can no longer be cancelled.", frappe.ValidationError)
+    now = now_datetime()
     doc.hr_cancelled = 1
+    doc.hr_cancel_reason = why or None
+    doc.hr_cancelled_at = now
     doc.hr_sequence = cint(doc.hr_sequence) + 1
     doc.save(ignore_permissions=True)
     _event(doc.job_applicant, "Interview cancelled", _detail(doc) + (f" ({note})" if note else ""))
-    send_calendar(doc, "CANCEL", recipients=everyone(doc))
+    send_after = None
+    if hold and starts_at(doc) - now > notify.REJECTION_HOLD:
+        send_after = now + notify.REJECTION_HOLD
+    recipients = [r for r in everyone(doc) if tell_candidate or r[1] != "candidate"]
+    send_calendar(doc, "CANCEL", recipients=recipients, send_after=send_after,
+                  candidate_intro=CANDIDATE_NOT_NEEDED if why == "selected" else None)
     return doc
+
+
+CANDIDATE_NOT_NEEDED = "This interview is no longer needed. We will contact you about the next steps."
+
+
+def close_for_stage(name, to_stage, tell_candidate=True):
+    """Open interviews after a stage move (review 2026-12-04).
+
+    Rejected: interviews still ahead are cancelled; the panel and (if HR
+    ticked "send email") the candidate are told after 2 hours, so an undo in
+    that time sends nothing. Interviews that already took place stay as they
+    are, with their feedback (shown as closed while the applicant is Rejected).
+    Selected: interviews that took place are closed as cleared; the ones
+    ahead are cancelled and everyone is told now."""
+    done, ahead = open_split(name)
+    if to_stage == "Rejected":
+        for doc in ahead:
+            cancel(doc, note="applicant rejected", why="rejected", hold=True, tell_candidate=tell_candidate)
+    elif to_stage == "Selected":
+        for doc in done:
+            doc.status = "Cleared"
+            doc.flags.ignore_permissions = True
+            doc.submit()
+            frappe.local.message_log = []
+            _event(name, "Interview decided", f"{doc.interview_round}: Cleared (candidate selected)")
+        for doc in ahead:
+            cancel(doc, note="candidate selected", why="selected", tell_candidate=tell_candidate)
+
+
+def restorable_count(name):
+    """Interviews an undone rejection would bring back (still ahead)."""
+    now = now_datetime()
+    return sum(1 for n in frappe.get_all(DOCTYPE, filters={"job_applicant": name, "docstatus": 0, "hr_cancelled": 1,
+                                                          "hr_cancel_reason": "rejected"}, pluck="name")
+               if not has_started(frappe.get_doc(DOCTYPE, n), now))
+
+
+def restore_after_undo(name):
+    """An undone rejection brings back the interviews it cancelled that are
+    still ahead. Cancellation messages still waiting are withdrawn; whoever
+    was already told gets a fresh invitation."""
+    now = now_datetime()
+    restored = 0
+    for doc_name in frappe.get_all(DOCTYPE, filters={"job_applicant": name, "docstatus": 0, "hr_cancelled": 1,
+                                                     "hr_cancel_reason": "rejected"}, pluck="name"):
+        doc = frappe.get_doc(DOCTYPE, doc_name)
+        if has_started(doc, now):
+            continue
+        cancelled_at = get_datetime(doc.hr_cancelled_at) if doc.hr_cancelled_at else now
+        waiting = frappe.get_all("Email Queue", filters={"reference_doctype": DOCTYPE, "reference_name": doc.name,
+                                 "status": "Not Sent", "send_after": [">", now]}, pluck="name")
+        for queue in waiting:
+            frappe.db.delete("Email Queue Recipient", {"parent": queue})
+            frappe.db.delete("Email Queue", {"name": queue, "status": "Not Sent"})
+        told = set(frappe.db.sql(
+            """select r.recipient from `tabEmail Queue` q join `tabEmail Queue Recipient` r on r.parent = q.name
+               where q.reference_doctype = %(dt)s and q.reference_name = %(name)s and q.creation >= %(at)s""",
+            {"dt": DOCTYPE, "name": doc.name, "at": cancelled_at}, pluck=True))
+        doc.hr_cancelled = 0
+        doc.hr_cancel_reason = None
+        doc.hr_cancelled_at = None
+        doc.hr_sequence = cint(doc.hr_sequence) + 1
+        doc.save(ignore_permissions=True)
+        _event(name, "Interview restored", _detail(doc) + " (rejection undone)")
+        again = [r for r in everyone(doc) if r[0] in told]
+        if again:
+            send_calendar(doc, "REQUEST", recipients=again, restored=True)
+        restored += 1
+    return restored
 
 
 DECISIONS = {"select": ("Cleared", "Selected"), "next": ("Cleared", "Next round"), "reject": ("Rejected", "Rejected")}
@@ -269,7 +376,7 @@ def decide(doc, decision, roles, reason=None, details=None, send_email=False):
         frappe.throw("Decide after the interview has taken place.", frappe.ValidationError)
     name = doc.job_applicant
     stage = stages.current_stage(name, lock=True)
-    if stage != "Interview":
+    if stage not in rules.INTERVIEW_STAGES:
         frappe.throw("The candidate is no longer in the Interview stage. Please refresh.", frappe.ValidationError)
     if decision == "reject":
         reason = reason or "Did not clear the interview"
@@ -285,9 +392,13 @@ def decide(doc, decision, roles, reason=None, details=None, send_email=False):
     frappe.local.message_log = []
     _event(name, "Interview decided", f"{doc.interview_round}: {label}")
     if decision == "select":
-        stages.move(name, "Selected", roles, expected="Interview")
+        if stage == "Interview":
+            stages.move(name, "Selected", roles, expected=stage)
+        else:  # On hold: the interview decision moves the candidate on.
+            stages.set_stage(name, stage, "Selected", detail="selected at interview")
+            stages.after_move(name, "Selected")
     elif decision == "reject":
-        stages.move(name, "Rejected", roles, expected="Interview", reason=reason, details=details,
+        stages.move(name, "Rejected", roles, expected=stage, reason=reason, details=details,
                     send_email=send_email)
     return label
 
@@ -304,14 +415,14 @@ def feedback_given(doc, user):
 
 
 def can_give_feedback(doc, user):
-    return (is_open(doc) and user in panel(doc) and getdate(doc.scheduled_on) <= getdate(now_datetime())
+    return (is_live(doc) and user in panel(doc) and getdate(doc.scheduled_on) <= getdate(now_datetime())
             and not feedback_given(doc, user))
 
 
 def give_feedback(doc, user, ratings, result, comments):
     if user not in panel(doc):
         raise frappe.PermissionError("You are not on this interview's panel.")
-    if not is_open(doc):
+    if not is_live(doc):
         frappe.throw("This interview has already been decided or cancelled.", frappe.ValidationError)
     if getdate(doc.scheduled_on) > getdate(now_datetime()):
         frappe.throw("You can send feedback on or after the interview day.", frappe.ValidationError)
@@ -364,9 +475,11 @@ def _feedback_rows(names):
     return out
 
 
-def _tab(doc, given, now):
+def _tab(doc, given, now, stage=None):
     if cint(doc.hr_cancelled) or doc.docstatus != 0:
         return "past"
+    if stage and stage not in rules.INTERVIEW_STAGES:
+        return "past"  # Closed: the candidate has moved on (Rejected, Selected...).
     panel_size = len(panel(doc))
     if panel_size and given >= panel_size:
         return "decision"
@@ -397,11 +510,12 @@ def row(doc, feedback, names, applicant_row, user=None, with_comments=False):
         "recommend_count": recommend,
         "average_rating": average,
         "decided": doc.docstatus == 1,
-        "tab": _tab(doc, len(given), now),
+        "tab": _tab(doc, len(given), now, applicant_row.stage),
         "reminders": [k for k, f in (("1 day before", "hr_remind_day"), ("1 hour before", "hr_remind_hour")) if cint(doc.get(f))],
     }
     out["status"] = ("Cancelled" if cint(doc.hr_cancelled) else
                      {"Cleared": "Cleared", "Rejected": "Not cleared"}.get(doc.status) if doc.docstatus == 1 else
+                     f"Closed (candidate {applicant_row.stage})" if out["tab"] == "past" else
                      {"upcoming": "Scheduled", "feedback": "Waiting for feedback", "decision": "Waiting for decision"}[out["tab"]])
     if user:
         out["feedback_given"] = any(f.interviewer == user for f in given)
@@ -488,8 +602,8 @@ def applicant_interviews(name, roles):
     # The Auditor sees that interviews happened, not what the panel wrote.
     rows = _rows(docs, user=frappe.session.user, with_comments=can_manage)
     for r, d in zip(rows, docs):
-        r["can_change"] = can_manage and is_open(d)
-        r["can_decide"] = (rules.has_any(roles, rules.DECIDE_ROLES) and is_open(d)
+        r["can_change"] = can_manage and is_live(d)
+        r["can_decide"] = (rules.has_any(roles, rules.DECIDE_ROLES) and is_live(d)
                            and getdate(d.scheduled_on) <= getdate(now_datetime()))
         if not can_manage:
             r.pop("panel", None)
@@ -585,8 +699,10 @@ def _body(intro, lines, link=None):
     return html + notify.footer_html()
 
 
-def send_calendar(doc, method, recipients):
-    """One email with its own .ics per recipient (REQUEST = new or changed, CANCEL)."""
+def send_calendar(doc, method, recipients, send_after=None, candidate_intro=None, restored=False):
+    """One email with its own .ics per recipient (REQUEST = new or changed, CANCEL).
+    send_after: hold the emails until then (a cancellation after a rejection).
+    restored: the interview is back after an undone rejection."""
     a = _applicant(doc.job_applicant)
     lines = _lines(doc, a)
     sender = _sender()
@@ -596,20 +712,23 @@ def send_calendar(doc, method, recipients):
     summary = f"Interview: {a.job_label} ({a.reference_number})"
     description = "\n".join(f"{k}: {v}" for k, v in lines)
     changed = cint(doc.hr_sequence) > 0
-    word = "cancelled" if method == "CANCEL" else ("changed" if changed else "scheduled")
+    word = "cancelled" if method == "CANCEL" else ("going ahead" if restored else "changed" if changed else "scheduled")
     count = {"candidate": 0, "interviewer": 0}
     for email, kind in recipients:
         calendar = ics.build(uid=uid, sequence=cint(doc.hr_sequence), method=method, start=start, end=end,
                              stamp=stamp, summary=summary, description=description,
                              location=doc.hr_place or doc.hr_mode or "", organizer=sender, attendee=email)
         if kind == "candidate":
-            intro = {"scheduled": "Your interview has been scheduled.",
-                     "changed": "Your interview has been changed. The new details are below.",
-                     "cancelled": "Your interview has been cancelled. We will contact you if a new time is arranged."}[word]
+            intro = candidate_intro or {
+                "scheduled": "Your interview has been scheduled.",
+                "changed": "Your interview has been changed. The new details are below.",
+                "going ahead": "Please ignore our earlier cancellation: your interview is going ahead as planned.",
+                "cancelled": "Your interview has been cancelled. We will contact you if a new time is arranged."}[word]
             link = None
         else:
             intro = {"scheduled": "You have been added to an interview panel.",
                      "changed": "An interview you are on has been changed.",
+                     "going ahead": "Please ignore the earlier cancellation: this interview is going ahead as planned.",
                      "cancelled": "An interview you were on has been cancelled."}[word]
             link = None if method == "CANCEL" else get_url(f"/hiring/interviews/{a.reference_number}")
         frappe.sendmail(
@@ -622,12 +741,15 @@ def send_calendar(doc, method, recipients):
             reference_doctype=DOCTYPE,
             reference_name=doc.name,
             delayed=True,
+            send_after=send_after,
         )
         count[kind] += 1
     if any(count.values()):
+        held = f" (sends at {send_after.strftime('%H:%M')} unless undone)" if send_after else ""
         _event(doc.job_applicant, "Interview invitation sent",
-               f"{word}: candidate {count['candidate']}, interviewers {count['interviewer']}")
-        _flush_soon()
+               f"{word}: candidate {count['candidate']}, interviewers {count['interviewer']}{held}")
+        if not send_after:
+            _flush_soon()
 
 
 def _flush_soon():
@@ -642,7 +764,7 @@ def send_reminders():
     sent = 0
     for doc in _docs({"docstatus": 0, "hr_cancelled": 0, "scheduled_on": ["between", [getdate(now), add_days(getdate(now), 2)]]}):
         start = starts_at(doc)
-        if start <= now:
+        if start <= now or not is_live(doc):
             continue
         for key, flag, done in (("day", "hr_remind_day", "hr_reminded_day"), ("hour", "hr_remind_hour", "hr_reminded_hour")):
             if cint(doc.get(flag)) and not cint(doc.get(done)) and start - now <= timedelta(minutes=rules.REMINDERS[key]):

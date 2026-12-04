@@ -32,11 +32,13 @@ def current_stage(name, lock=False):
 
 
 def stage_before(name, stage):
-    """The stage the applicant was in before it entered `stage` (last move into it)."""
+    """The stage the applicant was in before it entered `stage` (last move into it).
+    Undoing a rejection made from On hold returns to On hold."""
     rows = frappe.get_all("Hiring Event", filters={"applicant": name, "event": "Stage changed", "to_stage": stage},
                           fields=["from_stage"], order_by="creation desc", limit=1)
     previous = rows[0].from_stage if rows else None
-    return previous if previous in rules.RETURNABLE_STAGES else "Under review"
+    allowed = rules.RETURNABLE_STAGES + (("On hold",) if stage == "Rejected" else ())
+    return previous if previous in allowed else "Under review"
 
 
 def set_stage(name, from_stage, to_stage, user=None, reason=None, detail=None):
@@ -68,6 +70,13 @@ def options(name, roles):
         out["back_to"] = stage_before(name, "On hold")
     if stage == "Rejected" and rules.has_any(roles, rules.UNDO_REJECT_ROLES):
         out["undo_to"] = stage_before(name, "Rejected")
+    # What a move would do to open interviews (shown in the confirmation box).
+    from recruitment_dashboard.hiring import interviews
+
+    done, ahead = interviews.open_split(name)
+    out["interviews_done"] = len(done)
+    out["interviews_ahead"] = len(ahead)
+    out["interviews_restorable"] = interviews.restorable_count(name) if stage == "Rejected" else 0
     return out
 
 
@@ -106,6 +115,9 @@ def move(name, target, roles, expected=None, reason=None, details=None, send_ema
         to_stage = stage_before(name, "Rejected")
         set_stage(name, stage, to_stage, reason=details, detail="rejection undone")
         notify.withdraw_held(name)
+        from recruitment_dashboard.hiring import interviews
+
+        interviews.restore_after_undo(name)
         return to_stage
 
     if target not in rules.allowed_moves(stage, roles):
@@ -117,7 +129,7 @@ def move(name, target, roles, expected=None, reason=None, details=None, send_ema
             frappe.throw(error, frappe.ValidationError)
         text = reason + (f": {details}" if details else "")
         set_stage(name, stage, target, reason=text)
-        _cancel_open_interviews(name)
+        after_move(name, target, send_email=send_email)
         if send_email:
             notify.send_for_stage(name, target)
         return target
@@ -127,6 +139,7 @@ def move(name, target, roles, expected=None, reason=None, details=None, send_ema
         if error:
             frappe.throw(error, frappe.ValidationError)
     set_stage(name, stage, target, reason=details or None)
+    after_move(name, target, send_email=send_email)
     if send_email:
         notify.send_for_stage(name, target)
     return target
@@ -140,10 +153,12 @@ def _check_text(text):
     return None
 
 
-def _cancel_open_interviews(name):
-    """A rejected applicant's upcoming interviews are cancelled (and everyone
-    invited gets the calendar cancellation)."""
-    from recruitment_dashboard.hiring import interviews
+def after_move(name, to_stage, send_email=False):
+    """Open interviews after a move (review 2026-12-04): Rejected cancels only
+    the ones still ahead (messages held 2 hours); Selected closes the ones
+    that took place as cleared and cancels the ones ahead. Other moves leave
+    them alone (On hold keeps them live)."""
+    if to_stage in ("Rejected", "Selected"):
+        from recruitment_dashboard.hiring import interviews
 
-    for interview in interviews.open_interviews(name):
-        interviews.cancel(interview, note="applicant rejected")
+        interviews.close_for_stage(name, to_stage, tell_candidate=send_email if to_stage == "Rejected" else True)

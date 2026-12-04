@@ -42,6 +42,8 @@ final class SQF_Sender {
 	/** @var callable fn(): float in [0, 1) */
 	private $random;
 	private $clock;
+	/** @var callable|null fn(string $reference, string $reason): void, called when an application fails for good. */
+	private $on_failed;
 
 	/**
 	 * @param callable|null $clock Returns the current Unix time (tests pass a fake).
@@ -55,6 +57,16 @@ final class SQF_Sender {
 			return random_int( 0, PHP_INT_MAX - 1 ) / PHP_INT_MAX;
 		};
 		$this->clock     = $clock ?: 'time';
+	}
+
+	/**
+	 * Called once when an application fails for good (refused by the
+	 * dashboard, damaged, or given up), with its reference and reason code
+	 * only, so someone can be told (SQF_Delivery::alert_failed).
+	 */
+	public function on_failed( callable $callback ) {
+		$this->on_failed = $callback;
+		return $this;
 	}
 
 	/**
@@ -179,8 +191,11 @@ final class SQF_Sender {
 			return $this->finish( $uuid, $meta, 'failed', $e->getMessage() );
 		}
 
-		list( $timestamp, $signature ) = self::sign( $request['body'], $this->secret, $now );
-		$started  = (int) call_user_func( $this->clock );
+		// Signed with the time of THIS request, not the start of the batch:
+		// the dashboard refuses signatures older than 5 minutes, and a batch
+		// of large applications can take longer than that.
+		$started = (int) call_user_func( $this->clock );
+		list( $timestamp, $signature ) = self::sign( $request['body'], $this->secret, $started );
 		$response = call_user_func(
 			$this->transport,
 			$this->url,
@@ -222,13 +237,19 @@ final class SQF_Sender {
 			// A success reply that does not name this application: keep it.
 			return $this->finish( $uuid, $meta, 'retry', 'reply_mismatch' );
 		}
+		if ( 401 === $code ) {
+			// Signature refused (expired stamp after a clock difference, or a
+			// secret being changed). Retried, but never counted towards giving
+			// up: the application stays until it is delivered or an admin acts.
+			$meta['auth_failures'] = (int) ( $meta['auth_failures'] ?? 0 ) + 1;
+		}
 		$outcome = in_array( $code, self::PERMANENT_HTTP, true ) ? 'failed' : 'retry';
 		return $this->finish( $uuid, $meta, $outcome, 'http_' . $code );
 	}
 
 	/** Records a failed attempt and when (if ever) to try again. */
 	private function finish( $uuid, array $meta, $outcome, $error ) {
-		if ( 'retry' === $outcome && $meta['attempts'] >= self::MAX_ATTEMPTS ) {
+		if ( 'retry' === $outcome && $meta['attempts'] - (int) ( $meta['auth_failures'] ?? 0 ) >= self::MAX_ATTEMPTS ) {
 			$outcome = 'failed';
 			$error  .= '_gave_up';
 		}
@@ -245,6 +266,13 @@ final class SQF_Sender {
 			$this->outbox->update_meta( $uuid, $meta );
 		} catch ( SQF_Outbox_Exception $e ) {
 			$error .= '_meta_' . $e->getMessage();
+		}
+		if ( 'failed' === $outcome && $this->on_failed ) {
+			try {
+				call_user_func( $this->on_failed, isset( $meta['reference'] ) ? (string) $meta['reference'] : '', $error );
+			} catch ( Throwable $e ) {
+				$error .= '_alert_failed'; // The application is kept either way.
+			}
 		}
 		SQF_Security::log(
 			'failed' === $outcome ? 'delivery_failed' : 'delivery_retry',

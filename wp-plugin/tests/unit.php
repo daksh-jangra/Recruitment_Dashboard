@@ -112,6 +112,22 @@ t_ok( ! has_error( validate( fake_application( array( 'email' => $e140, 'email_c
 $e141 = 'a' . $e140;
 t_ok( has_error( validate( fake_application( array( 'email' => $e141, 'email_confirm' => $e141 ) ) ), 'sqf-email' ), 'email over 140 characters rejected (dashboard field size)' );
 
+// Shared examples: the dashboard tests check the same list (review 2026-12-04).
+$tricky = json_decode( file_get_contents( __DIR__ . '/tricky_inputs.json' ), true );
+foreach ( $tricky['emails_accepted'] as $good ) {
+	t_ok( ! has_error( validate( fake_application( array( 'email' => $good, 'email_confirm' => $good ) ) ), 'sqf-email' ), 'shared list, email accepted: ' . $good );
+}
+foreach ( $tricky['emails_refused'] as $bad ) {
+	t_ok( has_error( validate( fake_application( array( 'email' => $bad, 'email_confirm' => $bad ) ) ), 'sqf-email' ), 'shared list, email refused on the form: ' . $bad );
+}
+foreach ( $tricky['multiline_cleaned'] as $case ) {
+	$app = fake_application();
+	$app['q']['class_xii']['subjects'] = $case['typed'];
+	$r   = validate( $app );
+	$row = array_values( array_filter( $r['data']['qualifications'] ?? array(), function ( $q ) { return 'Class XII / Diploma' === $q['qualification']; } ) );
+	t_eq( $row ? $row[0]['subjects'] : null, $case['sent'], 'shared list, hidden spaces removed: ' . json_encode( $case['typed'] ) );
+}
+
 t_section( 'Validator: address' );
 t_ok( has_error( validate( fake_application( array( 'pin' => '012345' ) ) ), 'sqf-pin' ), 'PIN starting with 0 rejected' );
 t_ok( has_error( validate( fake_application( array( 'pin' => '12345' ) ) ), 'sqf-pin' ), '5-digit PIN rejected' );
@@ -280,6 +296,21 @@ $r   = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write(
 t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'PDF whose end marker is not in the last 1024 bytes rejected' );
 $r = check_uploads( upload_set() );
 t_ok( empty( $r['errors'] ), 'complete PDFs (with startxref) accepted' );
+
+// Shared tricky files (tricky_files/, made by make_tricky_files.py): the
+// dashboard's tests check the same files and must give the same answers
+// (review 2026-12-04: the form used to accept some files the dashboard refuses).
+foreach ( json_decode( file_get_contents( __DIR__ . '/tricky_files/files.json' ), true ) as $case ) {
+	$slot   = 'application/pdf' === $case['mime'] ? 'doc_cv' : 'doc_photo';
+	$ext    = pathinfo( $case['name'], PATHINFO_EXTENSION );
+	$r      = check_uploads( upload_set( array( $slot => files_entry( fixture_write( 'tricky.' . $ext, file_get_contents( __DIR__ . '/tricky_files/' . $case['name'] ) ), 'file.' . $ext ) ) ) );
+	$error  = $r['errors'][ 'sqf-' . $slot ] ?? '';
+	t_eq( '' === $error, $case['accepted'], 'shared file ' . ( $case['accepted'] ? 'accepted' : 'refused on the form' ) . ': ' . $case['name'], $error );
+}
+$r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'xfa.pdf', file_get_contents( __DIR__ . '/tricky_files/fillable-xfa-form.pdf' ) ), 'cv.pdf' ) ) ) );
+t_eq( $r['errors']['sqf-doc_cv'] ?? '', 'The file for CV / résumé has fillable or interactive parts. Print it to PDF (or save it as a plain PDF) and upload that.', 'fillable PDF: the applicant is told how to fix it' );
+$r = check_uploads( upload_set( array( 'doc_photo' => files_entry( fixture_write( 'cut.jpg', file_get_contents( __DIR__ . '/tricky_files/cut-off-photo.jpg' ) ), 'photo.jpg' ) ) ) );
+t_eq( $r['errors']['sqf-doc_photo'] ?? '', 'The file for Recent photograph is damaged or incomplete. Upload it again, or take a new photo or scan.', 'cut-off photo: the applicant is told to upload it again' );
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( '/nonexistent', 'cv.pdf', UPLOAD_ERR_INI_SIZE ) ) ) );
 t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'PHP upload_max_filesize error reported as too large' );
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( '/nonexistent', 'cv.pdf', UPLOAD_ERR_NO_FILE ) ) ) );
@@ -508,7 +539,8 @@ $transport = function ( $url, array $args ) use ( &$calls, &$answers ) {
 $ok_reply = function ( $uuid, $reference, $status = 'created' ) {
 	return array( 'code' => 200, 'body' => json_encode( array( 'message' => array( 'submission_uuid' => $uuid, 'reference' => $reference, 'status' => $status ) ) ) );
 };
-$sender = new SQF_Sender( $sout, 'https://dashboard.example.test/api/method/recruitment_dashboard.api.ingest', $secret, $transport, function () { return 0.5; } );
+$clock  = null; // The fake clock reads $now unless a test sets $clock.
+$sender = new SQF_Sender( $sout, 'https://dashboard.example.test/api/method/recruitment_dashboard.api.ingest', $secret, $transport, function () { return 0.5; }, function () use ( &$now, &$clock ) { return null === $clock ? $now : ( is_array( $clock ) ? array_shift( $clock ) : $clock ); } );
 $new = function () use ( $sout, $record, $files, $copy, $utc ) {
 	$uuid = SQF_Security::uuid4();
 	$res  = $sout->store( $uuid, 'fp-' . $uuid, $record, $files, $copy, $utc );
@@ -601,6 +633,22 @@ foreach ( array( 400, 409, 413, 415, 422 ) as $code ) {
 	$meta    = $sout->find( $uuid );
 	t_ok( 'failed' === $result && 'failed' === $meta['status'] && "http_{$code}" === $meta['last_error'] && null !== $sout->submission_dir( $uuid ), "HTTP {$code}: marked failed, kept for a manual resend" );
 }
+// Someone is told when an application fails for good (review 2026-12-04).
+$alerts = array();
+$sender->on_failed( function ( $reference, $reason ) use ( &$alerts ) { $alerts[] = array( $reference, $reason ); } );
+list( $a_uuid, $a_ref ) = $new();
+$answers = array( array( 'code' => 415, 'body' => '' ) );
+$sender->deliver( $a_uuid, $now );
+t_eq( $alerts, array( array( $a_ref, 'http_415' ) ), 'a refused application raises one alert, with reference and reason code only' );
+$alerts  = array();
+list( $uuid2, $ref2 ) = $new();
+$answers = array( array( 'code' => 503, 'body' => '' ) );
+$sender->deliver( $uuid2, $now );
+t_eq( $alerts, array(), 'no alert for a failure that will be retried' );
+$sout->remove_submission( $a_uuid );
+$sout->remove_submission( $uuid2 );
+$sender = new SQF_Sender( $sout, 'https://dashboard.example.test/api/method/recruitment_dashboard.api.ingest', $secret, $transport, function () { return 0.5; }, function () use ( &$now, &$clock ) { return null === $clock ? $now : ( is_array( $clock ) ? array_shift( $clock ) : $clock ); } );
+
 $calls   = array();
 $answers = array( array( 'code' => 503, 'body' => '' ) );
 t_eq( $sender->deliver_due( $now + 86400 * 30 ), array( 'retry' => 1 ), 'delivery runs skip failed submissions (only the pending one is retried)' );
@@ -620,6 +668,22 @@ $answers = array( array( 'code' => 503, 'body' => '' ) );
 t_eq( $sender->deliver( $uuid, $now ), 'failed', 'stops retrying after ' . SQF_Sender::MAX_ATTEMPTS . ' attempts' );
 t_eq( $sout->find( $uuid )['last_error'], 'http_503_gave_up', 'gave-up reason recorded' );
 t_ok( null !== $sout->submission_dir( $uuid ), 'and the application is still kept' );
+
+// Refused signatures (401) never count towards giving up (review 2026-12-04).
+list( $uuid, $ref ) = $new();
+$meta = $sout->find( $uuid );
+$meta['attempts'] = SQF_Sender::MAX_ATTEMPTS + 3;
+$meta['auth_failures'] = 4;
+$sout->update_meta( $uuid, $meta );
+$answers = array( array( 'code' => 401, 'body' => '' ) );
+t_eq( $sender->deliver( $uuid, $now ), 'retry', 'HTTP 401 after many attempts: still retried, not given up' );
+t_eq( $sout->find( $uuid )['auth_failures'], 5, '401 answers are counted separately' );
+$answers = array( array( 'code' => 503, 'body' => '' ) );
+$meta = $sout->find( $uuid );
+$meta['next_attempt_at'] = $now;
+$sout->update_meta( $uuid, $meta );
+t_eq( $sender->deliver( $uuid, $now ), 'failed', 'other failures still give up after ' . SQF_Sender::MAX_ATTEMPTS . ' attempts not counting 401s' );
+$sout->remove_submission( $uuid );
 
 // Damaged local copy: never sent.
 list( $uuid, $ref ) = $new();
@@ -662,6 +726,28 @@ t_eq( count( glob( $sbase . '/delivered/.receipt-*' ) ), 0, 'receipts are writte
 t_eq( $sout->purge_receipts( $now + SQF_Outbox::RECEIPT_TTL - 1 ), 0, 'receipts are kept for 2 days (outliving the 24-hour form token)' );
 $sender->deliver_due( $now + SQF_Outbox::RECEIPT_TTL + 1 );
 t_ok( null === $sout->find_delivered( $uuid ), 'the delivery run purges receipts older than 2 days' );
+
+// =============================================================================
+t_section( 'Sender: each request is signed when it is sent, not when the batch started' );
+// Review 2026-12-04: a batch of large applications can take over 5 minutes;
+// signing every request with the batch start made the last ones "too old".
+foreach ( $sout->uuids() as $old_uuid ) {
+	$sout->remove_submission( $old_uuid );
+}
+list( $u1, $r1 ) = $new();
+list( $u2, $r2 ) = $new();
+$calls   = array();
+$answers = array(
+	function ( $args ) use ( $ok_reply, $sbase, &$u1, &$r1, &$u2, &$r2 ) { return false !== strpos( $args['body'], $u1 ) ? $ok_reply( $u1, $r1 ) : $ok_reply( $u2, $r2 ); },
+	function ( $args ) use ( $ok_reply, &$u1, &$r1, &$u2, &$r2 ) { return false !== strpos( $args['body'], $u1 ) ? $ok_reply( $u1, $r1 ) : $ok_reply( $u2, $r2 ); },
+);
+$clock = array( $now, $now + 400, $now + 400, $now + 401 ); // The first request took 400 seconds.
+$counts = $sender->deliver_due( $now );
+$clock  = null;
+t_eq( $counts['delivered'] ?? 0, 2, 'both applications in the batch delivered' );
+t_eq( $calls[0]['args']['headers']['X-Recruitment-Timestamp'], (string) $now, 'first request stamped when it was sent' );
+t_eq( $calls[1]['args']['headers']['X-Recruitment-Timestamp'], (string) ( $now + 400 ), 'second request stamped 400 s later, when it was sent' );
+t_ok( hash_equals( hash_hmac( 'sha256', ( $now + 400 ) . '.' . $calls[1]['args']['body'], $secret ), $calls[1]['args']['headers']['X-Recruitment-Signature'] ), 'and signed with that time' );
 
 // =============================================================================
 t_section( 'Sender: retry wait counts from the end of a slow attempt' );

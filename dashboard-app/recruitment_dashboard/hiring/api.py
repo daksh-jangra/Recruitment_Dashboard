@@ -67,7 +67,11 @@ def get_home():
 
     received = "date(coalesce(received_at, creation))"
     stage_date = "date(coalesce(hr_stage_since, received_at, creation))"
-    live_interview = "docstatus < 2 and coalesce(hr_cancelled, 0) = 0"
+    # Interviews still going ahead: not cancelled, and the candidate is still
+    # in Interview or On hold (review 2026-12-04), from the form only.
+    live_interview = ("docstatus < 2 and coalesce(hr_cancelled, 0) = 0 and job_applicant in"
+                      " (select name from `tabJob Applicant` where left(reference_number, 4) = 'SQF-'"
+                      " and hr_stage in ('Interview', 'On hold'))")
     FORM = "left(reference_number, 4) = 'SQF-'"  # only applications from the form
 
     details = {
@@ -84,7 +88,8 @@ def get_home():
             f"""select count(*) from `tabJob Applicant` ja
                 where left(ja.reference_number, 4) = 'SQF-' and ja.hr_stage = 'Shortlisted'
                   and not exists (select 1 from `tabInterview` i
-                                  where i.job_applicant = ja.name and i.{live_interview})"""
+                                  where i.job_applicant = ja.name and i.docstatus < 2
+                                    and coalesce(i.hr_cancelled, 0) = 0)"""
         ),
         "interviews_this_week": _count(
             f"""select count(*) from `tabInterview`
@@ -97,7 +102,7 @@ def get_home():
         ),
         "feedback_waiting": _count(
             f"""select count(*) from `tabInterview`
-                where docstatus = 0 and coalesce(hr_cancelled, 0) = 0 and scheduled_on < %(today)s""",
+                where docstatus = 0 and {live_interview} and scheduled_on < %(today)s""",
             values,
         ),
         "rejected_this_week": _count(
@@ -134,7 +139,8 @@ def get_home():
         f"""select i.from_time, i.to_time, i.interview_round, ja.applicant_name, ja.reference_number, ja.job_title
             from `tabInterview` i join `tabJob Applicant` ja on ja.name = i.job_applicant
             where i.docstatus < 2 and coalesce(i.hr_cancelled, 0) = 0
-              and left(ja.reference_number, 4) = 'SQF-' and i.scheduled_on = %(today)s
+              and left(ja.reference_number, 4) = 'SQF-' and ja.hr_stage in ('Interview', 'On hold')
+              and i.scheduled_on = %(today)s
             order by i.from_time""",
         values,
         as_dict=True,

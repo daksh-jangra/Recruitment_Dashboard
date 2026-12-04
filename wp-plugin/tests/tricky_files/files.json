@@ -1,0 +1,72 @@
+[
+  {
+    "name": "plain.pdf",
+    "mime": "application/pdf",
+    "accepted": true
+  },
+  {
+    "name": "plain-object-stream.pdf",
+    "mime": "application/pdf",
+    "accepted": true
+  },
+  {
+    "name": "js-name-in-page-drawing.pdf",
+    "mime": "application/pdf",
+    "accepted": true
+  },
+  {
+    "name": "photo.jpg",
+    "mime": "image/jpeg",
+    "accepted": true
+  },
+  {
+    "name": "photo-with-phone-trailer.jpg",
+    "mime": "image/jpeg",
+    "accepted": true
+  },
+  {
+    "name": "scan.png",
+    "mime": "image/png",
+    "accepted": true
+  },
+  {
+    "name": "phone-progressive-with-thumbnail.jpg",
+    "mime": "image/jpeg",
+    "accepted": true
+  },
+  {
+    "name": "script-on-open.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "fillable-xfa-form.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "launch-action.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "xfa-in-object-stream.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "cut-off-photo.jpg",
+    "mime": "image/jpeg",
+    "accepted": false
+  },
+  {
+    "name": "cut-off-scan.png",
+    "mime": "image/png",
+    "accepted": false
+  },
+  {
+    "name": "cut-off-phone-photo.jpg",
+    "mime": "image/jpeg",
+    "accepted": false
+  }
+]

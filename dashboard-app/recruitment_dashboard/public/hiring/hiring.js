@@ -739,8 +739,31 @@
       "Offer sent": "Send the applicant the standard \"offer\" email (no salary or details; HR follows up)"
     };
 
+    function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+    // What a move does to open interviews (review 2026-12-04), shown before HR confirms.
+    function interviewNote(target, o) {
+      var done = o.interviews_done || 0, ahead = o.interviews_ahead || 0;
+      if (target === "Selected" && (done || ahead)) {
+        var parts = [];
+        if (done) parts.push(plural(done, "interview that took place", "interviews that took place") + " will be closed as cleared.");
+        if (ahead) parts.push(plural(ahead, "upcoming interview", "upcoming interviews") + " will be cancelled, and everyone on " + (ahead === 1 ? "it" : "them") + " is told now.");
+        return parts.join(" ");
+      }
+      if (target === "Rejected" && ahead) {
+        return plural(ahead, "upcoming interview", "upcoming interviews") + " will be cancelled. The interview panel is told after 2 hours (straight away if the interview is less than 2 hours away), and the applicant only if the email above is ticked. Undoing the rejection before then sends nothing. Interviews that already took place are kept with their feedback.";
+      }
+      if (target === "undo" && o.interviews_restorable) {
+        return plural(o.interviews_restorable, "upcoming interview", "upcoming interviews") + " cancelled by the rejection will come back. Anyone who was already told about the cancellation gets a new invitation.";
+      }
+      return "";
+    }
+
     function openMove(target, title, textLine, button, noteLabel, noteRequired) {
       pendingMove = { target: target, noteRequired: noteRequired };
+      var ivNote = interviewNote(target, (current && current.stage_options) || {});
+      document.getElementById("mv-interviews").textContent = ivNote;
+      document.getElementById("mv-interviews").hidden = !ivNote;
       var canEmail = current && current.stage_options && (current.stage_options.email_moves || []).indexOf(target) >= 0;
       document.getElementById("mv-email-field").hidden = !(canEmail && EMAIL_TEXT[target]);
       document.getElementById("mv-email").checked = true;
@@ -767,7 +790,9 @@
             document.getElementById("rej-error").textContent = "";
             document.getElementById("rej-details").value = "";
             document.getElementById("rej-email").checked = true;
-            document.getElementById("rej-interviews").hidden = !(d.interviews || []).some(function (iv) { return iv.can_change; });
+            var rejNote = interviewNote("Rejected", o);
+            document.getElementById("rej-interviews").textContent = rejNote;
+            document.getElementById("rej-interviews").hidden = !rejNote;
             window.location.hash = "reject";
           }));
         } else if (target === "On hold") {

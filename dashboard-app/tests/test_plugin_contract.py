@@ -110,6 +110,51 @@ class PluginContractTests(unittest.TestCase):
         # applicant is never thanked for a PDF the dashboard will refuse.
         self.assertIn("strpos( substr( $content, -1024 ), 'startxref' )", UPLOADS)
 
+    def test_shared_tricky_text_is_accepted_once_cleaned(self):
+        # wp-plugin/tests/tricky_inputs.json: the form removes invisible spaces
+        # at both ends (unit.php checks that side); the dashboard must accept
+        # what the form sends, and would refuse the text as typed.
+        import json
+
+        cases = json.loads((ROOT / "wp-plugin/tests/tricky_inputs.json").read_text(encoding="utf-8"))
+        for case in cases["multiline_cleaned"]:
+            with self.subTest(typed=case["typed"]):
+                self.assertEqual(dashboard._text(case["sent"], "q.subjects", 0, 500, multiline=True), case["sent"])
+                with self.assertRaises(dashboard.IngestRequestError):
+                    dashboard._text(case["typed"].replace("\r\n", "\n"), "q.subjects", 0, 500, multiline=True)
+
+    def test_shared_tricky_files_get_the_same_answer(self):
+        # wp-plugin/tests/tricky_files/ (unit.php checks the form's side):
+        # every file the form accepts must pass the dashboard's checks, and
+        # every file the form refuses must fail them.
+        import json
+
+        try:
+            import PIL  # noqa: F401
+            import pypdf  # noqa: F401
+        except ImportError:
+            self.skipTest("pypdf and Pillow not installed on this computer")
+        folder = ROOT / "wp-plugin/tests/tricky_files"
+        for case in json.loads((folder / "files.json").read_text(encoding="utf-8")):
+            content = (folder / case["name"]).read_bytes()
+            with self.subTest(file=case["name"]):
+                try:
+                    if case["mime"] == dashboard.PDF:
+                        dashboard.inspect_pdf(content, "doc_cv")
+                    else:
+                        dashboard.inspect_image(content, case["mime"], "doc_photo")
+                    accepted = True
+                except dashboard.IngestRequestError:
+                    accepted = False
+                self.assertEqual(accepted, case["accepted"])
+
+    def test_plugin_email_rule_is_the_dashboards(self):
+        # The form uses Frappe's email pattern so it never accepts an address
+        # the dashboard refuses (local-frappe/tests/test_ingest_e2e.py checks
+        # the shared list against Frappe itself).
+        self.assertIn("const EMAIL_LOCAL", VALIDATOR)
+        self.assertIn("const EMAIL_DOMAIN", VALIDATOR)
+
     def test_outbox_schema_name_matches(self):
         self.assertIn(f"'schema'          => '{dashboard.SCHEMA}'", OUTBOX)
 
