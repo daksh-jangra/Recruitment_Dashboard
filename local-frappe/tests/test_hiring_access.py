@@ -220,9 +220,22 @@ def test_guest():
     record("Home data method refuses a signed-out visitor", status == 403, str(status))
     status, _h, body = guest.page("/login")
     html = body.decode("utf-8", "replace")
-    record("sign-in page is Frappe's own, named Sequoia HR and restyled",
-           status == 200 and "Sequoia HR" in html and "/assets/recruitment_dashboard/hiring/login.css" in html,
+    record("sign-in page is Frappe's own, says \"Login to Sequoia Dashboard\" and is restyled",
+           status == 200 and "Login to Sequoia Dashboard" in html
+           and "/assets/recruitment_dashboard/hiring/login.css?v=" in html,
            str(status))
+    logo = "/assets/recruitment_dashboard/hiring/sequoia-logo.png"
+    record("sign-in page shows the Sequoia logo, not ERPNext's (page, after-sign-in splash, tab icon)",
+           f'class="app-logo" src="{logo}"' in html and f'<img src="{logo}"' in html
+           and f'href="{logo}"' in html and "/assets/erpnext/images/" not in html)
+    status, _h, body = guest.request(logo, accept="*/*")
+    record("the Sequoia logo is served and matches the app file",
+           status == 200 and body == (ROOT / "dashboard-app/recruitment_dashboard/public/hiring/sequoia-logo.png").read_bytes(),
+           str(status))
+    status, _h, body = guest.request("/assets/recruitment_dashboard/hiring/login.css", accept="*/*")
+    css = body.decode("utf-8", "replace")
+    record("the sign-in page's top bar (Home link and empty menu button) is hidden",
+           status == 200 and 'body[data-path="login"] nav.navbar {\n  display: none;' in css, str(status))
     for asset, local in (("hr.css", ROOT / "dashboard-app/recruitment_dashboard/public/hiring/hr.css"),
                          ("hiring.js", ROOT / "dashboard-app/recruitment_dashboard/public/hiring/hiring.js")):
         status, _h, body = guest.request(f"/assets/recruitment_dashboard/hiring/{asset}", accept="*/*")

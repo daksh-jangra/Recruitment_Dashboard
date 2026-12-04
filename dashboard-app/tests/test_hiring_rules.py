@@ -194,6 +194,14 @@ class HooksAndFilesTests(unittest.TestCase):
             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
         }
 
+    def test_sign_in_style_link_carries_the_app_version(self):
+        # A new version number in the link makes browsers fetch the updated
+        # sign-in style instead of reusing a saved copy.
+        init = (PACKAGE_ROOT / "__init__.py").read_text(encoding="utf-8")
+        version = init.split('"')[1]
+        self.assertEqual(self.hooks["web_include_css"],
+                         [f"/assets/recruitment_dashboard/hiring/login.css?v={version}"])
+
     def test_guard_and_role_setup_are_hooked(self):
         self.assertIn("recruitment_dashboard.hiring.guard.before_request", self.hooks["before_request"])
         self.assertIn("recruitment_dashboard.hiring.setup.after_migrate", self.hooks["after_migrate"])
