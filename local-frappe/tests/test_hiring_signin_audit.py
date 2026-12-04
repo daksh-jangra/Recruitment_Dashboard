@@ -312,7 +312,7 @@ result = list(r)""")
     s, m = audit(admin, reference=ref.lower())
     record("Reference filter (any letter case)", s == 200 and m["rows"] and {r["reference"] for r in m["rows"]} == {ref}, s)
     record("people and action lists offered for the filters",
-           s == 200 and any(p["user"] == USERS[ADMIN] for p in m["people"]) and len(m["kinds"]) == 7, s)
+           s == 200 and any(p["user"] == USERS[ADMIN] for p in m["people"]) and len(m["kinds"]) == 8, s)  # + "Deleted applications" (checkpoint 8)
     for bad, why in (({"kind": "all"}, "unknown action"), ({"reference": "1' or '1'='1"}, "bad reference"),
                      ({"date_from": "yesterday"}, "bad date"), ({"date_from": "2026-12-05", "date_to": "2026-12-01"},
                                                                  "From after To"),

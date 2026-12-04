@@ -11,6 +11,7 @@
  "sort_order": "DESC",
  "field_order": [
   "applicant",
+  "reference_number",
   "event",
   "from_stage",
   "to_stage",
@@ -30,10 +31,17 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "reference_number",
+   "fieldtype": "Data",
+   "label": "Reference number",
+   "description": "Set when the application is deleted (checkpoint 8): history keeps the reference only.",
+   "read_only": 1
+  },
+  {
    "fieldname": "event",
    "fieldtype": "Select",
    "label": "Event",
-   "options": "Stage changed\nNote added\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan\nInterview scheduled\nInterview changed\nInterview cancelled\nInterview feedback given\nInterview decided\nInterview invitation sent\nEmail sent\nEmail held\nEmail withdrawn\nApplied again",
+   "options": "Stage changed\nNote added\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan\nInterview scheduled\nInterview changed\nInterview cancelled\nInterview feedback given\nInterview decided\nInterview invitation sent\nEmail sent\nEmail held\nEmail withdrawn\nApplied again\nApplication deleted",
    "reqd": 1,
    "in_list_view": 1
   },
