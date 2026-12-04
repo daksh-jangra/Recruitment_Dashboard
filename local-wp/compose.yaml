@@ -50,9 +50,9 @@ services:
       WP_ADMIN_PASSWORD: ${WP_ADMIN_PASSWORD:?set in .env}
       WP_ADMIN_EMAIL: ${WP_ADMIN_EMAIL:?set in .env}
       PHP_UPLOAD_MAX_FILESIZE: ${PHP_UPLOAD_MAX_FILESIZE:-12M}
-      PHP_POST_MAX_SIZE: ${PHP_POST_MAX_SIZE:-25M}
-      PHP_MAX_FILE_UPLOADS: ${PHP_MAX_FILE_UPLOADS:-20}
-      PHP_MEMORY_LIMIT: ${PHP_MEMORY_LIMIT:-128M}
+      PHP_POST_MAX_SIZE: ${PHP_POST_MAX_SIZE:-45M}
+      PHP_MAX_FILE_UPLOADS: ${PHP_MAX_FILE_UPLOADS:-30}
+      PHP_MEMORY_LIMIT: ${PHP_MEMORY_LIMIT:-256M}
       PHP_MAX_EXECUTION_TIME: ${PHP_MAX_EXECUTION_TIME:-180}
       # Delivery to the local HR dashboard; empty = not connected.
       # Set by ./connect-dashboard.sh (values live in the gitignored .env).

@@ -50,9 +50,11 @@ final class SQF_Uploads {
 	 * @param array      $files $_FILES.
 	 * @param array      $post  Unslashed POST (for the drawn signature).
 	 * @param array|null $job   Validated job, or null if the job was invalid.
+	 * @param array      $proofs Proof uploads required by the rows sent
+	 *                           (SQF_Validator::validate()['proofs']).
 	 * @return array{errors: array<string, string>, files: array<int, array<string, mixed>>}
 	 */
-	public function validate( array $files, array $post, $job ) {
+	public function validate( array $files, array $post, $job, array $proofs = array() ) {
 		$this->errors = array();
 		$accepted     = array();
 		$category     = $job ? $job['category'] : '';
@@ -85,6 +87,30 @@ final class SQF_Uploads {
 			}
 		}
 
+		// One proof under each qualification and job that was filled in. Files
+		// chosen under rows left empty are ignored and never sent.
+		foreach ( $proofs as $proof ) {
+			$id    = 'sqf-' . $proof['input'];
+			$label = $proof['job']
+				? 'Proof for ' . $proof['label']
+				: self::upper_first( $proof['label'] ) . ' mark sheet or certificate';
+			$file  = $this->single_file( $files, $proof['input'] );
+			if ( null === $file ) {
+				$this->error(
+					$id,
+					$proof['job']
+						? 'Upload a proof for ' . $proof['label'] . ', for example an experience letter, offer letter, salary slip or employee ID card.'
+						: 'Upload the mark sheet or certificate for ' . $proof['label'] . '.'
+				);
+				continue;
+			}
+			$checked = $this->check_file( $file, $label, $id, SQF_Config::PROOF_TYPES );
+			if ( $checked ) {
+				$checked['slot'] = $proof['slot'];
+				$accepted[]      = $checked;
+			}
+		}
+
 		$signature = $this->signature( $files, $post );
 		if ( $signature ) {
 			$signature['slot'] = 'signature';
@@ -97,7 +123,7 @@ final class SQF_Uploads {
 			$total += $file['size'];
 		}
 		if ( count( $accepted ) > SQF_Config::MAX_FILES || $total > SQF_Config::MAX_TOTAL_BYTES ) {
-			$this->error( 'sqf-documents', 'Your files are too large in total. Upload files totalling no more than 20 MB.' );
+			$this->error( 'sqf-documents', self::total_message() );
 		}
 
 		return array(
@@ -294,6 +320,11 @@ final class SQF_Uploads {
 	// Static helpers (unit-tested directly)
 	// ------------------------------------------------------------------------
 
+	/** "Your files are too large in total…", with the limit from SQF_Config. */
+	public static function total_message() {
+		return 'Your files are too large in total. Upload files totalling no more than ' . (int) ( SQF_Config::MAX_TOTAL_BYTES / 1000000 ) . ' MB.';
+	}
+
 	public static function type_message( $label, array $types ) {
 		$names = array_map( 'strtoupper', $types );
 		if ( 1 === count( $names ) ) {
@@ -366,6 +397,11 @@ final class SQF_Uploads {
 			$name = 'file';
 		}
 		return mb_substr( $name, -150, null, 'UTF-8' );
+	}
+
+	/** "additional qualification 2" → "Additional qualification 2". */
+	private static function upper_first( $text ) {
+		return mb_strtoupper( mb_substr( $text, 0, 1 ) ) . mb_substr( $text, 1 );
 	}
 
 	/** "Recent photograph" → "recent photograph"; "CV", "B.Ed." stay as they are. */

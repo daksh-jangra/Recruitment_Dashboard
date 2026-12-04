@@ -322,12 +322,222 @@
  },
  {
   "doctype": "Custom Field",
+  "name": "Job Applicant-proof_class_x",
+  "dt": "Job Applicant",
+  "fieldname": "proof_class_x",
+  "fieldtype": "Attach",
+  "label": "Class X proof",
+  "insert_after": "doc_experience_2",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_class_xii",
+  "dt": "Job Applicant",
+  "fieldname": "proof_class_xii",
+  "fieldtype": "Attach",
+  "label": "Class XII / Diploma proof",
+  "insert_after": "proof_class_x",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_graduation",
+  "dt": "Job Applicant",
+  "fieldname": "proof_graduation",
+  "fieldtype": "Attach",
+  "label": "Graduation proof",
+  "insert_after": "proof_class_xii",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_post_graduation",
+  "dt": "Job Applicant",
+  "fieldname": "proof_post_graduation",
+  "fieldtype": "Attach",
+  "label": "Post graduation proof",
+  "insert_after": "proof_graduation",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_bed",
+  "dt": "Job Applicant",
+  "fieldname": "proof_bed",
+  "fieldtype": "Attach",
+  "label": "B.Ed. proof",
+  "insert_after": "proof_post_graduation",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_ctet",
+  "dt": "Job Applicant",
+  "fieldname": "proof_ctet",
+  "fieldtype": "Attach",
+  "label": "CTET proof",
+  "insert_after": "proof_bed",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_additional_1",
+  "dt": "Job Applicant",
+  "fieldname": "proof_additional_1",
+  "fieldtype": "Attach",
+  "label": "Additional qualification 1 proof",
+  "insert_after": "proof_ctet",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_additional_2",
+  "dt": "Job Applicant",
+  "fieldname": "proof_additional_2",
+  "fieldtype": "Attach",
+  "label": "Additional qualification 2 proof",
+  "insert_after": "proof_additional_1",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_additional_3",
+  "dt": "Job Applicant",
+  "fieldname": "proof_additional_3",
+  "fieldtype": "Attach",
+  "label": "Additional qualification 3 proof",
+  "insert_after": "proof_additional_2",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_additional_4",
+  "dt": "Job Applicant",
+  "fieldname": "proof_additional_4",
+  "fieldtype": "Attach",
+  "label": "Additional qualification 4 proof",
+  "insert_after": "proof_additional_3",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_additional_5",
+  "dt": "Job Applicant",
+  "fieldname": "proof_additional_5",
+  "fieldtype": "Attach",
+  "label": "Additional qualification 5 proof",
+  "insert_after": "proof_additional_4",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_1",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_1",
+  "fieldtype": "Attach",
+  "label": "Job 1 proof",
+  "insert_after": "proof_additional_5",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_2",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_2",
+  "fieldtype": "Attach",
+  "label": "Job 2 proof",
+  "insert_after": "proof_experience_1",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_3",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_3",
+  "fieldtype": "Attach",
+  "label": "Job 3 proof",
+  "insert_after": "proof_experience_2",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_4",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_4",
+  "fieldtype": "Attach",
+  "label": "Job 4 proof",
+  "insert_after": "proof_experience_3",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_5",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_5",
+  "fieldtype": "Attach",
+  "label": "Job 5 proof",
+  "insert_after": "proof_experience_4",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_6",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_6",
+  "fieldtype": "Attach",
+  "label": "Job 6 proof",
+  "insert_after": "proof_experience_5",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_7",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_7",
+  "fieldtype": "Attach",
+  "label": "Job 7 proof",
+  "insert_after": "proof_experience_6",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_8",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_8",
+  "fieldtype": "Attach",
+  "label": "Job 8 proof",
+  "insert_after": "proof_experience_7",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_9",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_9",
+  "fieldtype": "Attach",
+  "label": "Job 9 proof",
+  "insert_after": "proof_experience_8",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
+  "name": "Job Applicant-proof_experience_10",
+  "dt": "Job Applicant",
+  "fieldname": "proof_experience_10",
+  "fieldtype": "Attach",
+  "label": "Job 10 proof",
+  "insert_after": "proof_experience_9",
+  "module": "Recruitment Dashboard"
+ },
+ {
+  "doctype": "Custom Field",
   "name": "Job Applicant-declaration_section",
   "dt": "Job Applicant",
   "fieldname": "declaration_section",
   "fieldtype": "Section Break",
   "label": "Declaration",
-  "insert_after": "doc_experience_2",
+  "insert_after": "proof_experience_10",
   "module": "Recruitment Dashboard",
   "idx": 29
  },

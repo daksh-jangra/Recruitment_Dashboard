@@ -186,7 +186,7 @@ def _record(name, event, **fields):
 
 def _list_args():
     raw = {key: value for key, value in (frappe.local.form_dict or {}).items() if key != "cmd"}
-    unknown = set(raw) - {"stage", "q", "job", "ctet", "bed", "talent", "exp_min", "exp_max",
+    unknown = set(raw) - {"stage", "q", "job", "teaching", "talent", "exp_min", "exp_max",
                           "applied", "sort", "order", "page"}
     if unknown:
         frappe.throw("Unknown filter.", frappe.ValidationError)
@@ -597,7 +597,7 @@ def _my_filters():
             values = frappe.parse_json(row.filters) or {}
         except Exception:
             values = {}
-        out.append({"id": row.name, "label": row.label, "filters": values})
+        out.append({"id": row.name, "label": row.label, "filters": rules.upgrade_saved_filter(values)})
     return out
 
 

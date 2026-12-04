@@ -96,7 +96,7 @@ final class SQF_Form {
 		// PHP discards the whole body when it exceeds post_max_size.
 		$length = isset( $_SERVER['CONTENT_LENGTH'] ) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
 		if ( empty( $_POST ) && empty( $_FILES ) && $length > 0 ) { // phpcs:ignore WordPress.Security.NonceVerification
-			self::$state['errors'] = array( 'sqf-documents' => 'Your files are too large in total. Upload files totalling no more than 20 MB.' );
+			self::$state['errors'] = array( 'sqf-documents' => SQF_Uploads::total_message() );
 			SQF_Security::log( 'rejected', array( 'code' => 'post_too_large' ) );
 			return;
 		}
@@ -137,7 +137,7 @@ final class SQF_Form {
 		$validator = new SQF_Validator( $now_utc->setTimezone( new DateTimeZone( SQF_Config::TIMEZONE ) ) );
 		$result    = $validator->validate( self::$state['values'] );
 		$uploads   = new SQF_Uploads( true );
-		$files     = $uploads->validate( $_FILES, self::$state['values'], $result['job'] ); // phpcs:ignore WordPress.Security.NonceVerification
+		$files     = $uploads->validate( $_FILES, self::$state['values'], $result['job'], $result['proofs'] ); // phpcs:ignore WordPress.Security.NonceVerification
 
 		$errors = array_merge( $result['errors'], $files['errors'] );
 		if ( $errors ) {
@@ -223,33 +223,56 @@ final class SQF_Form {
 		exit;
 	}
 
-	/** Puts errors in form order (validator first, uploads after) — already ordered. */
+	/**
+	 * Puts errors in the order the fields appear on the form. Proof uploads
+	 * are checked after the other fields but sit under their own
+	 * qualification or job, so their errors are placed there.
+	 */
 	private static function ordered_errors( array $errors ) {
-		$documents = array();
-		$signature = array();
-		$rest      = array();
-		foreach ( $errors as $id => $message ) {
+		$quals = array_keys( SQF_Config::qualification_rows() );
+		$rank  = static function ( $id ) use ( $quals ) {
+			if ( 'sqf-form' === $id ) {
+				return -1;
+			}
+			if ( preg_match( '/^sqf-(proof_)?q[-_]([a-z_]+?)(?:-|$)/', $id, $m ) && in_array( $m[2], $quals, true ) ) {
+				return 100 + 2 * array_search( $m[2], $quals, true ) + ( '' !== $m[1] ? 1 : 0 );
+			}
+			if ( preg_match( '/^sqf-(proof_)?qa[-_]([0-9]+)/', $id, $m ) ) {
+				return 200 + 2 * (int) $m[2] + ( '' !== $m[1] ? 1 : 0 );
+			}
+			if ( 'sqf-fresher' === $id ) {
+				return 299;
+			}
+			if ( preg_match( '/^sqf-(proof_)?exp[-_]([0-9]+)/', $id, $m ) ) {
+				return 300 + 2 * (int) $m[2] + ( '' !== $m[1] ? 1 : 0 );
+			}
+			if ( in_array( $id, array( 'sqf-current_ctc', 'sqf-expected_ctc', 'sqf-notice_period' ), true ) ) {
+				return 400;
+			}
 			if ( 0 === strpos( $id, 'sqf-doc_' ) || 'sqf-documents' === $id ) {
-				$documents[ $id ] = $message;
-			} elseif ( 'sqf-signature' === $id ) {
-				$signature[ $id ] = $message;
-			} else {
-				$rest[ $id ] = $message;
+				return 500;
 			}
-		}
-		// Documents (section G) come before the declaration (section H).
-		$before = array();
-		$after  = array();
-		foreach ( $rest as $id => $message ) {
-			if ( in_array( $id, array( 'sqf-declaration_accept', 'sqf-typed_name', 'sqf-form' ), true ) ) {
-				$after[ $id ] = $message;
-			} else {
-				$before[ $id ] = $message;
+			if ( in_array( $id, array( 'sqf-declaration_accept', 'sqf-typed_name' ), true ) ) {
+				return 600;
 			}
+			if ( 'sqf-signature' === $id ) {
+				return 700;
+			}
+			return 0; // Position, personal details and address come first.
+		};
+		$keys = array_keys( $errors );
+		$pos  = array_flip( $keys );
+		usort(
+			$keys,
+			static function ( $a, $b ) use ( $rank, $pos ) {
+				return array( $rank( $a ), $pos[ $a ] ) <=> array( $rank( $b ), $pos[ $b ] );
+			}
+		);
+		$ordered = array();
+		foreach ( $keys as $id ) {
+			$ordered[ $id ] = $errors[ $id ];
 		}
-		$form = isset( $after['sqf-form'] ) ? array( 'sqf-form' => $after['sqf-form'] ) : array();
-		unset( $after['sqf-form'] );
-		return $form + $before + $documents + $after + $signature;
+		return $ordered;
 	}
 
 	// ------------------------------------------------------------------------
@@ -333,8 +356,9 @@ final class SQF_Form {
 			echo '<p>This takes about 15 minutes. You will need:</p><ul>';
 			echo '<li>your CV (PDF) and a recent photograph (JPG or PNG);</li>';
 			echo '<li>details of your education and work experience;</li>';
-			echo '<li>scans or photos of your mark sheets and certificates (PDF, JPG or PNG).</li></ul>';
-			echo '<p>Each file can be up to 5 MB, and all files together up to 20 MB. Do not upload your Aadhaar card or any document showing your Aadhaar number.</p>';
+			echo '<li>a scan or photo of the mark sheet or certificate for each qualification you enter (PDF, JPG or PNG);</li>';
+			echo '<li>a proof for each job you enter: an experience or relieving letter, offer or appointment letter, salary slip or employee ID card (PDF, JPG or PNG).</li></ul>';
+			echo '<p>Each file can be up to 5 MB, and all files together up to ' . (int) ( SQF_Config::MAX_TOTAL_BYTES / 1000000 ) . ' MB. Do not upload your Aadhaar card or any document showing your Aadhaar number.</p>';
 			echo '</div>';
 		}
 
@@ -415,19 +439,20 @@ final class SQF_Form {
 				'bed'             => 'teaching',
 				'ctet'            => 'teaching',
 			)[ $key ];
-			self::qualification_row( 'q[' . $key . ']', 'sqf-q-' . $key, $row['label'], $row['fixed_name'], isset( $q[ $key ] ) && is_array( $q[ $key ] ) ? $q[ $key ] : array(), $errors, $req, $row['teaching'], 'class_x' !== $key );
+			self::qualification_row( 'q[' . $key . ']', 'sqf-q-' . $key, $row['label'], $row['fixed_name'], isset( $q[ $key ] ) && is_array( $q[ $key ] ) ? $q[ $key ] : array(), $errors, $req, $row['teaching'], 'class_x' !== $key, 'proof_q_' . $key );
 		}
 		$qa      = ( isset( $v['qa'] ) && is_array( $v['qa'] ) ) ? $v['qa'] : array();
 		$more_qa = false;
-		for ( $i = 1; $i < SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
+		// Additional qualifications are all behind "Add more" (2026-12-03); the
+		// box opens again when the page comes back with one filled in.
+		for ( $i = 0; $i < SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
 			if ( ! empty( array_filter( (array) ( $qa[ $i ] ?? array() ), 'is_string' ) ) ) {
 				$more_qa = $more_qa || '' !== implode( '', array_map( 'trim', array_filter( (array) $qa[ $i ], 'is_string' ) ) );
 			}
 		}
-		self::qualification_row( 'qa[0]', 'sqf-qa-0', 'Additional qualification 1', null, (array) ( $qa[0] ?? array() ), $errors, 'optional', false, true );
 		echo '<details class="sqf-more"' . ( $more_qa ? ' open' : '' ) . '><summary>Add more qualifications (up to 5)</summary>';
-		for ( $i = 1; $i < SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
-			self::qualification_row( 'qa[' . $i . ']', 'sqf-qa-' . $i, 'Additional qualification ' . ( $i + 1 ), null, (array) ( $qa[ $i ] ?? array() ), $errors, 'optional', false, true );
+		for ( $i = 0; $i < SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
+			self::qualification_row( 'qa[' . $i . ']', 'sqf-qa-' . $i, 'Additional qualification ' . ( $i + 1 ), null, (array) ( $qa[ $i ] ?? array() ), $errors, 'optional', false, true, 'proof_qa_' . $i );
 		}
 		echo '</details>';
 		self::fieldset_close();
@@ -437,17 +462,18 @@ final class SQF_Form {
 		self::checkbox( 'fresher', 'I am a fresher (no work experience)', $v, $errors );
 		$exp      = ( isset( $v['exp'] ) && is_array( $v['exp'] ) ) ? $v['exp'] : array();
 		$more_exp = false;
-		for ( $i = 3; $i < SQF_Config::MAX_EXPERIENCE_ROWS; $i++ ) {
+		$shown    = SQF_Config::VISIBLE_EXPERIENCE_ROWS;
+		for ( $i = $shown; $i < SQF_Config::MAX_EXPERIENCE_ROWS; $i++ ) {
 			if ( isset( $exp[ $i ] ) && is_array( $exp[ $i ] ) && '' !== implode( '', array_map( 'trim', array_filter( $exp[ $i ], 'is_string' ) ) ) ) {
 				$more_exp = true;
 			}
 		}
 		echo '<div class="sqf-experience">';
-		for ( $i = 0; $i < 3; $i++ ) {
+		for ( $i = 0; $i < $shown; $i++ ) {
 			self::experience_row( $i, (array) ( $exp[ $i ] ?? array() ), $errors );
 		}
 		echo '<details class="sqf-more"' . ( $more_exp ? ' open' : '' ) . '><summary>Add more jobs (up to 10)</summary>';
-		for ( $i = 3; $i < SQF_Config::MAX_EXPERIENCE_ROWS; $i++ ) {
+		for ( $i = $shown; $i < SQF_Config::MAX_EXPERIENCE_ROWS; $i++ ) {
 			self::experience_row( $i, (array) ( $exp[ $i ] ?? array() ), $errors );
 		}
 		echo '</details>';
@@ -464,7 +490,7 @@ final class SQF_Form {
 		self::fieldset_close();
 
 		// G. Documents.
-		self::fieldset_open( 'Documents', 'PDF, JPG or PNG only. Each file up to 5 MB; all files together up to 20 MB. Do not upload your Aadhaar card.' );
+		self::fieldset_open( 'Documents', 'PDF, JPG or PNG only. Each file up to 5 MB; all files together up to ' . (int) ( SQF_Config::MAX_TOTAL_BYTES / 1000000 ) . ' MB. Mark sheets, certificates and job proofs are uploaded under each qualification and job above. Do not upload your Aadhaar card.' );
 		echo '<div id="sqf-documents" tabindex="-1">';
 		self::error_text( 'sqf-documents', $errors );
 		echo '</div>';
@@ -649,7 +675,7 @@ final class SQF_Form {
 		echo '</div>';
 	}
 
-	private static function qualification_row( $name, $id, $label, $fixed_name, array $values, array $errors, $req, $teaching, $subjects_required ) {
+	private static function qualification_row( $name, $id, $label, $fixed_name, array $values, array $errors, $req, $teaching, $subjects_required, $proof_input ) {
 		$classes = 'sqf-row sqf-qual' . ( $teaching ? ' sqf-teaching' : '' );
 		echo '<fieldset class="' . esc_attr( $classes ) . '" data-req="' . esc_attr( $req ) . '"><legend>' . esc_html( $label );
 		self::req_marker( $req );
@@ -669,7 +695,15 @@ final class SQF_Form {
 		echo '<label for="' . esc_attr( $sid ) . '">Subjects' . ( $subjects_required ? '' : ' <span class="sqf-req-note">(optional)</span>' ) . '</label>';
 		self::error_text( $sid, $errors );
 		echo '<textarea id="' . esc_attr( $sid ) . '" name="' . esc_attr( $name . '[subjects]' ) . '" rows="2" maxlength="500"' . self::described( $sid, $errors ) . '>' . esc_textarea( self::value( $v, 'subjects' ) ) . '</textarea></div>';
-		echo '</div></fieldset>';
+		echo '</div>';
+		self::proof_input(
+			$proof_input,
+			'Mark sheet / certificate',
+			'One file: PDF, JPG or PNG, up to 5 MB. Put all pages in one PDF, or one clear photo.',
+			'always' === $req ? '' : 'if you fill in this qualification',
+			$errors
+		);
+		echo '</fieldset>';
 	}
 
 	private static function sub_input( $name, $key, $row_id, $label, array $values, array $errors, array $opts ) {
@@ -700,6 +734,13 @@ final class SQF_Form {
 		self::sub_input( $name, 'to', $id, 'To (YYYY-MM)', $values, $errors, array( 'type' => 'month', 'maxlength' => 7, 'class' => 'sqf-short' ) );
 		echo '</div>';
 		self::checkbox( 'current', 'I currently work here', array(), $errors, $id . '-current', $name . '[current]', '1' === self::value( $values, 'current' ) );
+		self::proof_input(
+			'proof_exp_' . $i,
+			'Proof of this job',
+			'One file: experience or relieving letter, offer or appointment letter, salary slip, or employee ID card. PDF, JPG or PNG, up to 5 MB. You may cover your bank account number.',
+			'if you fill in this job',
+			$errors
+		);
 		echo '<p class="sqf-row-total" data-sqf-row-total aria-live="polite"></p>';
 		echo '</fieldset>';
 	}
@@ -716,6 +757,23 @@ final class SQF_Form {
 		if ( $teaching_note ) {
 			echo ' <span class="sqf-teaching-note">Only for teaching posts</span>';
 		}
+		echo '<p class="sqf-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( $hint ) . '</p>';
+		self::error_text( $id, $errors );
+		echo '<input type="file" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" accept="' . esc_attr( implode( ',', $accept ) ) . '" data-max-bytes="' . esc_attr( (string) SQF_Config::MAX_FILE_BYTES ) . '"' . self::described( $id, $errors, true ) . '>';
+		echo '<p class="sqf-file-msg" data-sqf-file-msg aria-live="polite"></p>';
+		echo '</div>';
+	}
+
+	/**
+	 * The proof upload under a qualification or job. Required for every row
+	 * that is filled in; $when says so next to the asterisk ("" for rows that
+	 * are always required).
+	 */
+	private static function proof_input( $name, $label, $hint, $when, array $errors ) {
+		$id     = 'sqf-' . $name;
+		$accept = array( '.pdf', 'application/pdf', '.jpg', '.jpeg', 'image/jpeg', '.png', 'image/png' );
+		echo '<div class="sqf-field sqf-proof' . ( isset( $errors[ $id ] ) ? ' sqf-has-error' : '' ) . '">';
+		echo '<label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . ' <span class="sqf-req">' . self::req_inner( true, $when ) . '</span></label>'; // phpcs:ignore -- req_inner escapes the note.
 		echo '<p class="sqf-hint" id="' . esc_attr( $id ) . '-hint">' . esc_html( $hint ) . '</p>';
 		self::error_text( $id, $errors );
 		echo '<input type="file" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" accept="' . esc_attr( implode( ',', $accept ) ) . '" data-max-bytes="' . esc_attr( (string) SQF_Config::MAX_FILE_BYTES ) . '"' . self::described( $id, $errors, true ) . '>';

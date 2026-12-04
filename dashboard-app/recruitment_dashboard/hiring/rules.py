@@ -273,6 +273,11 @@ def highest_qualification(rows):
     return ""
 
 
+# "Teaching qualifications" filter on the applications list (2026-12-04). Each
+# choice is its own group, with no overlap: CTET only, B.Ed. only, or both.
+TEACHING_CHOICES = {"ctet": "CTET", "bed": "B.Ed.", "both": "Both"}
+
+
 def parse_list_args(args):
     """Validate the Applications list query; raise ValueError on bad input.
 
@@ -293,12 +298,12 @@ def parse_list_args(args):
         raise ValueError("stage")
     q = text("q", MAX_SEARCH_LENGTH)
     job = text("job", 140)
-    yes_no = {}
-    for key in ("ctet", "bed", "talent"):
-        value = text(key)
-        if value not in ("", "yes", "no"):
-            raise ValueError(key)
-        yes_no[key] = value
+    teaching = text("teaching")
+    if teaching not in ("",) + tuple(TEACHING_CHOICES):
+        raise ValueError("teaching")
+    talent = text("talent")
+    if talent not in ("", "yes", "no"):
+        raise ValueError("talent")
     years = {}
     for key in ("exp_min", "exp_max"):
         value = text(key, 3)
@@ -321,16 +326,29 @@ def parse_list_args(args):
     if not page.isdigit() or not 1 <= int(page) <= 10000:
         raise ValueError("page")
     return {
-        "stage": stage, "q": q, "job": job, "ctet": yes_no["ctet"], "bed": yes_no["bed"], "talent": yes_no["talent"],
+        "stage": stage, "q": q, "job": job, "teaching": teaching, "talent": talent,
         "exp_min": years["exp_min"], "exp_max": years["exp_max"], "applied": applied,
         "sort": sort, "order": order, "page": int(page),
     }
 
 
 # Saved filters (checkpoint 6): personal, at most this many per person.
-SAVED_FILTER_KEYS = ("stage", "q", "job", "ctet", "bed", "talent", "exp_min", "exp_max", "applied", "sort", "order")
+SAVED_FILTER_KEYS = ("stage", "q", "job", "teaching", "talent", "exp_min", "exp_max", "applied", "sort", "order")
 MAX_SAVED_FILTERS = 20
 MAX_FILTER_LABEL = 60
+
+
+def upgrade_saved_filter(values):
+    """Filters saved before 2026-12-04 had separate CTET and B.Ed. choices
+    (yes / no each). Turn the combinations that match a new choice exactly into
+    it; drop the rest of the teaching part (for example "CTET: Yes" alone, which
+    did not care about B.Ed.)."""
+    values = dict(values or {})
+    ctet, bed = values.pop("ctet", ""), values.pop("bed", "")
+    choice = {("yes", "yes"): "both", ("yes", "no"): "ctet", ("no", "yes"): "bed"}.get((ctet, bed))
+    if choice and "teaching" not in values:
+        values["teaching"] = choice
+    return values
 
 
 def saved_filter_values(parsed):
@@ -426,6 +444,24 @@ DOCUMENT_ROLES = frozenset({ADMIN, MANAGER})
 RECORD_ROLES = frozenset({ADMIN, MANAGER, AUDITOR})
 REGENERATE_ROLES = frozenset({ADMIN})
 
+# One proof under each qualification and job (website form of 2026-12-03),
+# replacing the mark sheet / degree / B.Ed. / experience letter slots for new
+# applications. Field names match the form's slot names (ingest_security.py).
+PROOF_QUALIFICATIONS = (
+    ("class_x", "class-x", "Class X mark sheet / certificate"),
+    ("class_xii", "class-xii", "Class XII / Diploma mark sheet / certificate"),
+    ("graduation", "graduation", "Graduation certificate"),
+    ("post_graduation", "post-graduation", "Post graduation certificate"),
+    ("bed", "bed", "B.Ed. certificate"),
+    ("ctet", "ctet", "CTET certificate"),
+)
+PROOF_SLOTS = (
+    tuple((f"proof_{level}", f"proof-{key}", label) for level, key, label in PROOF_QUALIFICATIONS)
+    + tuple((f"proof_additional_{n}", f"proof-additional-{n}", f"Additional qualification {n} certificate")
+            for n in range(1, 6))
+    + tuple((f"proof_experience_{n}", f"proof-job-{n}", f"Proof of job {n}") for n in range(1, 11))
+)
+
 # Job Applicant attach field -> (URL slug, label), in display order.
 DOCUMENT_SLOTS = (
     ("resume_attachment", "cv", "CV / résumé"),
@@ -438,6 +474,7 @@ DOCUMENT_SLOTS = (
     ("doc_bedctet_2", "bedctet-2", "B.Ed. / CTET certificate (file 2)"),
     ("doc_experience_1", "experience-1", "Experience letter"),
     ("doc_experience_2", "experience-2", "Experience letter (file 2)"),
+) + PROOF_SLOTS + (
     ("declaration_signature", "signature", "Signature"),
 )
 SLOT_BY_KEY = {key: (field, label) for field, key, label in DOCUMENT_SLOTS}
@@ -561,7 +598,13 @@ MAX_FEEDBACK_LENGTH = 2000
 # interview with them (decision 2026-12-03); the page says when it ends.
 INTERVIEWER_ACCESS_DAYS = 30
 # Documents an Interviewer may open: CV and qualification certificates (decision 4).
-INTERVIEWER_SLOTS = frozenset({"cv", "marksheet-1", "marksheet-2", "degree-1", "degree-2", "bedctet-1", "bedctet-2"})
+INTERVIEWER_SLOTS = frozenset(
+    {"cv", "marksheet-1", "marksheet-2", "degree-1", "degree-2", "bedctet-1", "bedctet-2"}
+    # Qualification proofs too, except Class X (its row is hidden from them as well);
+    # not the proofs of work, like the experience letters before.
+    | {key for field, key, _label in PROOF_SLOTS if field.startswith("proof_") and "experience" not in field
+       and field != "proof_class_x"}
+)
 # Qualification levels hidden from Interviewers (decision 4: no Class X row).
 INTERVIEWER_HIDDEN_LEVELS = frozenset({"class_x"})
 # Reminder choices on the schedule form.

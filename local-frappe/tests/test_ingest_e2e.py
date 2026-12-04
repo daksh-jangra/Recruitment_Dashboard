@@ -536,24 +536,23 @@ def test_rollback_on_file_failure():
 
 def test_size_limits():
     print("\n## Risk 6: request-size limits")
-    big = [
-        ("doc_degree", make_pdf(4_999_000, b"b"), "application/pdf", "uploaded"),
-        ("doc_degree", make_pdf(4_999_000, b"c"), "application/pdf", "uploaded"),
-        ("doc_experience", make_pdf(4_999_000, b"d"), "application/pdf", "uploaded"),
-    ]
+    # CV + 7 more files of 4.99 MB = 39.9 MB, plus the small photo and signature.
+    big = [(slot, make_pdf(4_990_000, fill), "application/pdf", "uploaded") for slot, fill in (
+        ("doc_degree", b"b"), ("doc_degree", b"c"), ("doc_experience", b"d"), ("doc_experience", b"e"),
+        ("doc_marksheet", b"f"), ("doc_marksheet", b"g"), ("doc_bedctet", b"h"))]
     rec, files = submission(ip="203.0.113.51", extra_files=big)
-    with_file(rec, files, 0, make_pdf(4_999_000, b"a"))
+    with_file(rec, files, 0, make_pdf(4_990_000, b"a"))
     total = sum(len(c) for _, c in files)
     status, _ = send(build(rec, files))
-    record("an application with 20 MB of files is accepted (form maximum)", status == 200,
+    record("an application with 40 MB of files is accepted (form maximum)", status == 200,
            f"HTTP {status}, {total:,} bytes")
-    more = big + [
-        ("doc_marksheet", make_pdf(4_999_000, b"e"), "application/pdf", "uploaded"),
-        ("doc_marksheet", make_pdf(4_999_000, b"f"), "application/pdf", "uploaded"),
-    ]
+    more = big + [(slot, make_pdf(4_999_000, fill), "application/pdf", "uploaded") for slot, fill in (
+        ("doc_bedctet", b"i"), ("doc_photo", b"j"))]
     rec, files = submission(ip="203.0.113.52", extra_files=more)
+    with_file(rec, files, 0, make_pdf(4_999_000, b"a"))
     status, _ = send(build(rec, files))
-    record("a body over 25 MiB is refused (413)", status == 413, f"HTTP {status}")
+    record("a body over 45 MiB is refused (413)", status == 413,
+           f"HTTP {status}, {sum(len(c) for _, c in files):,} bytes")
 
 
 def test_no_pii_in_logs():

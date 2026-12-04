@@ -139,7 +139,7 @@ result = {'rows': out, 'legacy': legacy, 'perms': perms, 'today': str(today),
 """)
 
 
-def expected_total(snap, stage="active", q="", job="", ctet="", bed="", exp_min=None, exp_max=None, applied=""):
+def expected_total(snap, stage="active", q="", job="", teaching="", exp_min=None, exp_max=None, applied=""):
     today = date.fromisoformat(snap["today"])
     start = {"": None, "today": today, "week": date.fromisoformat(snap["week_start"]),
              "30days": today - timedelta(days=29)}[applied]
@@ -153,9 +153,9 @@ def expected_total(snap, stage="active", q="", job="", ctet="", bed="", exp_min=
             continue
         if job and r["job_title"] != job:
             continue
-        if ctet and r["ctet"] != (ctet == "yes"):
-            continue
-        if bed and r["bed"] != (bed == "yes"):
+        # Teaching qualifications: each choice is its own group, no overlap.
+        if teaching and (r["ctet"], r["bed"]) != {"ctet": (True, False), "bed": (False, True),
+                                                   "both": (True, True)}[teaching]:
             continue
         if exp_min is not None and r["months"] < exp_min * 12:
             continue
@@ -210,9 +210,9 @@ def test_list(role, b, snap):
         {"stage": "all"},
         {"stage": "Rejected"},
         {"stage": "On hold"},
-        {"stage": "all", "ctet": "yes"},
-        {"stage": "all", "ctet": "no"},
-        {"stage": "all", "bed": "yes", "ctet": "yes"},
+        {"stage": "all", "teaching": "ctet"},
+        {"stage": "all", "teaching": "bed"},
+        {"stage": "all", "teaching": "both"},
         {"stage": "all", "exp_min": 2, "exp_max": 5},
         {"stage": "all", "exp_min": 0, "exp_max": 0},
         {"stage": "all", "applied": "week"},
@@ -221,7 +221,7 @@ def test_list(role, b, snap):
         {"stage": "all", "job": teacher["job_title"]},
         {"stage": "all", "q": some["applicant_name"].split()[0]},
         {"stage": "all", "q": some["reference_number"]},
-        {"stage": "active", "job": teacher["job_title"], "ctet": "yes", "exp_min": 1},
+        {"stage": "active", "job": teacher["job_title"], "teaching": "both", "exp_min": 1},
     ]
     bad = []
     for case in cases:
@@ -247,7 +247,7 @@ def test_list(role, b, snap):
 
     refused = []
     for params in ({"sort": "email_id"}, {"sort": "date_of_birth"}, {"stage": "Hired"}, {"exp_min": "-1"},
-                   {"exp_max": "abc"}, {"ctet": "maybe"}, {"order": "desc;drop"}, {"page": "0"},
+                   {"exp_max": "abc"}, {"teaching": "maybe"}, {"ctet": "yes"}, {"bed": "no"}, {"order": "desc;drop"}, {"page": "0"},
                    {"q": "x" * 81}, {"email_id": "a@b.c"}, {"fields": '["date_of_birth"]'}):
         st, _d, _ = get_json(b, "list_applications", params)
         if st != 417:

@@ -343,28 +343,39 @@ def test_saved_filters(b):
     site("frappe.db.delete('Hiring Saved Filter', {'user': ['in', P['u']]})\nfrappe.db.commit()",
          u=list(USERS.values()))
     s, m = post(b[ADMIN], "save_filter", {"label": "TGT with CTET", "filters": json.dumps(
-        {"job": JOB, "ctet": "yes", "exp_min": "2", "stage": "active", "sort": "applied", "order": "desc"})})
+        {"job": JOB, "teaching": "both", "exp_min": "2", "stage": "active", "sort": "applied", "order": "desc"})})
     record("HR Admin saves a filter", s == 200 and [f["label"] for f in m["filters"]] == ["TGT with CTET"], (s, m))
     saved = m["filters"][0] if s == 200 else {}
     record("only the real choices are kept (defaults dropped)",
-           saved.get("filters") == {"job": JOB, "ctet": "yes", "exp_min": "2"}, saved.get("filters"))
+           saved.get("filters") == {"job": JOB, "teaching": "both", "exp_min": "2"}, saved.get("filters"))
     s, m = get_json(b[MANAGER], "list_saved_filters")
     record("another person does not see it", s == 200 and m["filters"] == [], m)
     s, _m = post(b[MANAGER], "delete_filter", {"id": saved.get("id")})
     record("another person cannot delete it", s == 404, s)
     s, m = get_json(b[ADMIN], "list_saved_filters")
     record("the owner still has it", s == 200 and len(m["filters"]) == 1 and m["limit"] == 20, m)
-    s, m = post(b[ADMIN], "save_filter", {"label": "TGT with CTET", "filters": json.dumps({"bed": "yes"})})
+    s, m = post(b[ADMIN], "save_filter", {"label": "TGT with CTET", "filters": json.dumps({"teaching": "bed"})})
     record("saving under the same name replaces it", s == 200 and len(m["filters"]) == 1
-           and m["filters"][0]["filters"] == {"bed": "yes"}, m)
+           and m["filters"][0]["filters"] == {"teaching": "bed"}, m)
+    # A filter saved before 2026-12-04, with the old separate CTET and B.Ed. keys.
+    site("frappe.get_doc({'doctype': 'Hiring Saved Filter', 'user': P['u'], 'label': 'Old teachers',"
+         " 'filters': '{\"ctet\": \"yes\", \"bed\": \"yes\", \"exp_min\": \"3\"}'}).insert(ignore_permissions=True)\n"
+         "frappe.db.commit()", u=USERS[ADMIN])
+    s, m = get_json(b[ADMIN], "list_saved_filters")
+    old = next((f for f in (m.get("filters") or []) if f["label"] == "Old teachers"), {})
+    record("a filter saved with the old CTET + B.Ed. choices comes back as Teaching qualifications: Both",
+           s == 200 and old.get("filters") == {"teaching": "both", "exp_min": "3"}, old)
+    s, m = post(b[ADMIN], "delete_filter", {"id": old.get("id")})
+    record("  ...and can still be deleted", s == 200, s)
     s, m = post(b[AUDITOR], "save_filter", {"label": "Mine", "filters": json.dumps({"talent": "yes"})})
     record("Auditor (has the Applications screen) can keep own filters", s == 200, s)
 
     for label, filters, why in (
-        ("", {"ctet": "yes"}, "no name"),
-        ("x" * 61, {"ctet": "yes"}, "name over 60 characters"),
-        ("Call 98765 43210", {"ctet": "yes"}, "phone number in the name"),
-        ("Bad", {"ctet": "maybe"}, "bad value"),
+        ("", {"teaching": "ctet"}, "no name"),
+        ("x" * 61, {"teaching": "ctet"}, "name over 60 characters"),
+        ("Call 98765 43210", {"teaching": "ctet"}, "phone number in the name"),
+        ("Bad", {"teaching": "maybe"}, "bad value"),
+        ("Bad", {"ctet": "yes"}, "old CTET key"),
         ("Bad", {"owner": "x"}, "unknown key"),
         ("Bad", {"page": "2"}, "page is not saved"),
         ("Bad", ["ctet"], "not an object"),

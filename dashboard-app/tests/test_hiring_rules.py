@@ -166,14 +166,15 @@ class ApplicantFieldRuleTests(unittest.TestCase):
                          ("active", "applied", "desc", 1))
 
     def test_list_args_accepts_valid_values(self):
-        args = rules.parse_list_args({"stage": "On hold", "ctet": "yes", "bed": "no", "exp_min": "2",
+        args = rules.parse_list_args({"stage": "On hold", "teaching": "both", "exp_min": "2",
                                       "exp_max": "10", "applied": "week", "sort": "name",
                                       "order": "asc", "page": "3", "q": " Meera "})
         self.assertEqual(args["stage"], "On hold")
+        self.assertEqual(args["teaching"], "both")
         self.assertEqual((args["exp_min"], args["exp_max"], args["page"], args["q"]), (2, 10, 3, "Meera"))
 
     def test_list_args_refuses_bad_values(self):
-        bad = [{"stage": "Hired"}, {"ctet": "maybe"}, {"exp_min": "-1"}, {"exp_max": "1e3"},
+        bad = [{"stage": "Hired"}, {"teaching": "maybe"}, {"teaching": "yes"}, {"teaching": "BOTH"}, {"exp_min": "-1"}, {"exp_max": "1e3"},
                {"exp_min": "61"}, {"applied": "year"}, {"sort": "email_id"}, {"sort": "date_of_birth"},
                {"order": "desc; drop table x"}, {"page": "0"}, {"page": "abc"},
                {"q": "x" * (rules.MAX_SEARCH_LENGTH + 1)}, {"q": ["a"]}, {"stage": {"a": 1}}]
@@ -465,13 +466,32 @@ class EmailsAndSavedFiltersTest(unittest.TestCase):
                 rules.parse_list_args({"talent": bad})
 
     def test_saved_filter_keeps_only_real_choices(self):
-        parsed = rules.parse_list_args({"stage": "active", "ctet": "yes", "exp_min": "2", "sort": "applied",
+        parsed = rules.parse_list_args({"stage": "active", "teaching": "ctet", "exp_min": "2", "sort": "applied",
                                         "order": "desc", "page": "3"})
-        self.assertEqual(rules.saved_filter_values(parsed), {"ctet": "yes", "exp_min": "2"})
+        self.assertEqual(rules.saved_filter_values(parsed), {"teaching": "ctet", "exp_min": "2"})
         parsed = rules.parse_list_args({"stage": "Shortlisted", "sort": "name", "order": "desc", "talent": "no"})
         self.assertEqual(rules.saved_filter_values(parsed),
                          {"stage": "Shortlisted", "sort": "name", "order": "desc", "talent": "no"})
         self.assertNotIn("page", rules.SAVED_FILTER_KEYS)
+
+    def test_old_ctet_and_bed_filters_are_gone(self):
+        for key in ("ctet", "bed"):
+            self.assertNotIn(key, rules.SAVED_FILTER_KEYS)
+        self.assertEqual(rules.parse_list_args({})["teaching"], "")
+        self.assertNotIn("ctet", rules.parse_list_args({}))
+
+    def test_filters_saved_before_the_change_are_converted(self):
+        up = rules.upgrade_saved_filter
+        self.assertEqual(up({"ctet": "yes", "bed": "yes", "exp_min": "2"}), {"teaching": "both", "exp_min": "2"})
+        self.assertEqual(up({"ctet": "yes", "bed": "no"}), {"teaching": "ctet"})
+        self.assertEqual(up({"ctet": "no", "bed": "yes"}), {"teaching": "bed"})
+        # No exact match in the new choices: the teaching part is dropped.
+        self.assertEqual(up({"ctet": "yes", "job": "x"}), {"job": "x"})
+        self.assertEqual(up({"ctet": "no", "bed": "no"}), {})
+        self.assertEqual(up({"teaching": "bed", "talent": "yes"}), {"teaching": "bed", "talent": "yes"})
+        for old in ({"ctet": "yes", "bed": "yes"}, {"ctet": "yes"}, {"bed": "no"}):
+            # Whatever comes out is a valid filter today.
+            rules.parse_list_args(up(old))
 
     def test_saved_filter_names(self):
         self.assertIsNone(rules.check_filter_label("TGT with CTET, 2+ years"))

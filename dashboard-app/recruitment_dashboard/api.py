@@ -25,6 +25,7 @@ from werkzeug.exceptions import TooManyRequests
 from recruitment_dashboard.ingest_security import (
     MAX_FILE_BYTES,
     MAX_FILES,
+    PROOF_SLOTS,
     IngestConfigurationError,
     IngestRequestError,
     PayloadError,
@@ -51,6 +52,9 @@ ATTACH_FIELDS = {
 for _slot in ("marksheet", "degree", "bedctet", "experience"):
     for _position in (1, 2):
         ATTACH_FIELDS[(f"doc_{_slot}", _position)] = f"doc_{_slot}_{_position}"
+# One proof per qualification and job (form 2026-12-03): the field has the slot's name.
+for _slot in PROOF_SLOTS:
+    ATTACH_FIELDS[(_slot, 1)] = _slot
 
 
 class IngestHTTPError(Exception):
@@ -354,7 +358,7 @@ def _ingest(request):
     if request.mimetype != "multipart/form-data":
         raise PayloadError("unexpected:content_type")
 
-    max_request_bytes = _positive_env("RECRUITMENT_MAX_REQUEST_BYTES", 25 * 1024 * 1024)
+    max_request_bytes = _positive_env("RECRUITMENT_MAX_REQUEST_BYTES", 45 * 1024 * 1024)
     raw_body = request.get_data(cache=True)
     if len(raw_body) > max_request_bytes:
         raise UploadTooLargeError("too_large:request")

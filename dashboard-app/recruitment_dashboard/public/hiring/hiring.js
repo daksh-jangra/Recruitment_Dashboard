@@ -216,12 +216,14 @@
 
   // --- Applications list ------------------------------------------------------
 
-  var FILTER_KEYS = ["q", "job", "ctet", "bed", "talent", "exp_min", "exp_max", "applied"];
+  var FILTER_KEYS = ["q", "job", "teaching", "talent", "exp_min", "exp_max", "applied"];
   var FILTER_LABELS = {
-    q: "Search", job: "Job role", ctet: "CTET", bed: "B.Ed.", talent: "Talent pool", exp_min: "Experience from",
+    q: "Search", job: "Job role", teaching: "Teaching qualifications", talent: "Talent pool", exp_min: "Experience from",
     exp_max: "Experience up to", applied: "Applied"
   };
   var APPLIED_LABELS = { today: "Today", week: "This week", "30days": "Last 30 days" };
+  // Each choice is its own group: CTET only, B.Ed. only, or both.
+  var TEACHING_LABELS = { ctet: "CTET only", bed: "B.Ed. only", both: "Both CTET and B.Ed." };
 
   function readState() {
     var params = new URLSearchParams(window.location.search);
@@ -298,7 +300,7 @@
         if (!state[k]) return;
         any = true;
         var value = k === "job" ? (jobTitles[state[k]] || state[k]) : k === "applied" ? APPLIED_LABELS[state[k]] :
-          (k === "ctet" || k === "bed" || k === "talent") ? (state[k] === "yes" ? "Yes" : "No") : state[k];
+          k === "teaching" ? TEACHING_LABELS[state[k]] : k === "talent" ? (state[k] === "yes" ? "Yes" : "No") : state[k];
         var pill = cell("button", FILTER_LABELS[k] + ": " + value + " ×", "btn btn-sm");
         pill.type = "button";
         pill.setAttribute("aria-label", "Remove filter " + FILTER_LABELS[k]);
@@ -452,7 +454,7 @@
       FILTER_KEYS.forEach(function (k) {
         if (!f[k]) return;
         var value = k === "job" ? (jobTitles[f[k]] || f[k]) : k === "applied" ? APPLIED_LABELS[f[k]] :
-          (k === "ctet" || k === "bed" || k === "talent") ? (f[k] === "yes" ? "Yes" : "No") : f[k];
+          k === "teaching" ? TEACHING_LABELS[f[k]] : k === "talent" ? (f[k] === "yes" ? "Yes" : "No") : f[k];
         parts.push(FILTER_LABELS[k] + ": " + value);
       });
       return "Saves: " + parts.join(", ") + ".";
@@ -591,6 +593,7 @@
         setA("ctet_text", "CTET: " + (d.ctet ? "Yes" : "No"));
         setA("bed_text", "B.Ed.: " + (d.bed ? "Yes" : "No"));
         var qb = document.getElementById("qual-rows");
+        qb.textContent = ""; // render() runs again after Reveal, a note or a stage move
         d.qualifications.forEach(function (q) {
           var tr = document.createElement("tr");
           tr.appendChild(cell("td", text(q.level)));
@@ -606,6 +609,7 @@
       if (d.experience) {
         setA("experience_total", d.is_fresher ? "Fresher" : "Total " + monthsLong(d.experience_months));
         var eb = document.getElementById("exp-rows");
+        eb.textContent = "";
         d.experience.forEach(function (e) {
           var tr = document.createElement("tr");
           tr.appendChild(cell("td", text(e.designation)));

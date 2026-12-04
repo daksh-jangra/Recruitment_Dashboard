@@ -117,9 +117,14 @@ def fake_submission(
     now=None,
     extra_files=(),
     seed=None,
+    proofs=False,
 ):
     """Returns (record, files): the plugin's submission.json content and the
-    file bytes, as [(manifest entry, content)]."""
+    file bytes, as [(manifest entry, content)].
+
+    proofs=False: as the form of 2026-12-01 sent it (no proof uploads).
+    proofs=True: as the form of 2026-12-03 sends it, with one proof under each
+    qualification and job (Class X, Class XII and the one job)."""
     now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
     seed = secrets.randbelow(60000) if seed is None else seed
     contents = [
@@ -127,12 +132,18 @@ def fake_submission(
         ("doc_photo", fake_png(seed), "image/png", "uploaded"),
         ("signature", fake_png(seed + 1), "image/png", "drawn"),
     ] + list(extra_files)
+    if proofs:
+        contents += [
+            ("proof_class_x", make_pdf(padding=1, fill=b"x-%d" % seed), "application/pdf", "uploaded"),
+            ("proof_class_xii", fake_png(seed + 2), "image/png", "uploaded"),
+            ("proof_experience_1", make_pdf(padding=1, fill=b"job-%d" % seed), "application/pdf", "uploaded"),
+        ]
     files = []
     for slot, content, mime, source in contents:
         files.append((file_entry(slot, content, mime, source), content))
     record = {
         "schema": "sqf-outbox-v1",
-        "form_version": "form-spec-2026-12-01",
+        "form_version": "form-spec-2026-12-03" if proofs else "form-spec-2026-12-01",
         "submission_uuid": str(uuid.uuid4()),
         "reference": new_reference(now),
         "submitted_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),

@@ -93,11 +93,15 @@ def _where(args, with_stage=True):
     if args["job"]:
         conditions.append("ja.job_title = %(job)s")
         values["job"] = args["job"]
-    for key, sql in (("ctet", CTET_SQL), ("bed", BED_SQL), ("talent", "coalesce(ja.talent_pool_consent, 0) = 1")):
-        if args[key] == "yes":
-            conditions.append(sql)
-        elif args[key] == "no":
-            conditions.append(f"not {sql}")
+    teaching = {"ctet": f"{CTET_SQL} and not {BED_SQL}", "bed": f"{BED_SQL} and not {CTET_SQL}",
+                "both": f"{CTET_SQL} and {BED_SQL}"}.get(args["teaching"])
+    if teaching:
+        conditions.append(f"({teaching})")
+    talent = "coalesce(ja.talent_pool_consent, 0) = 1"
+    if args["talent"] == "yes":
+        conditions.append(talent)
+    elif args["talent"] == "no":
+        conditions.append(f"not {talent}")
     if args["exp_min"] is not None:
         conditions.append(f"{EXPERIENCE_SQL} >= %(exp_min)s")
         values["exp_min"] = args["exp_min"] * 12
