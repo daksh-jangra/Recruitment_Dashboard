@@ -99,12 +99,17 @@ services:
         bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
         bench set-config -gp socketio_port $$SOCKETIO_PORT;
         bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell;
+        bench set-config -gp max_file_size $$MAX_REQUEST_BYTES;
     environment:
       DB_HOST: db
       DB_PORT: "3306"
       REDIS_CACHE: redis-cache:6379
       REDIS_QUEUE: redis-queue:6379
       SOCKETIO_PORT: "9000"
+      # Frappe refuses any request larger than this (frappe/app.py, default
+      # 25 MiB). 45 MiB: a full application (40 MB of files) plus form data.
+      # Same value as RECRUITMENT_MAX_REQUEST_BYTES; nginx allows 46m.
+      MAX_REQUEST_BYTES: "47185920"
     volumes:
       - sites:/home/frappe/frappe-bench/sites
     depends_on:
@@ -147,8 +152,8 @@ services:
       UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
       UPSTREAM_REAL_IP_RECURSIVE: "off"
       PROXY_READ_TIMEOUT: "120"
-      # The ingest contract allows a 25 MiB request body.
-      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-26m}
+      # The ingest contract allows a 45 MiB request body (40 MB of files).
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-46m}
       NGINX_WORKER_SHUTDOWN_TIMEOUT: 8s
     volumes:
       - sites:/home/frappe/frappe-bench/sites

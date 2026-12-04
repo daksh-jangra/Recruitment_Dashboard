@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class SQF_Config {
 
-	const FORM_VERSION        = 'form-spec-2026-12-01';
+	const FORM_VERSION        = 'form-spec-2026-12-03';
 	const DECLARATION_VERSION = 'decl-2026-12-v1-DRAFT';
 
 	const DECLARATION_TEXT = 'I declare that the information I have given in this application and the documents I have uploaded are true, complete, and correct to the best of my knowledge. I understand that if any information is found to be false or misleading, my application may be rejected or, if I am appointed, my appointment may be cancelled. I consent to Sequoia Fitness and Sports Technology using this information and these documents to assess my application.';
@@ -19,12 +19,17 @@ final class SQF_Config {
 
 	/** Spec section 9: 5 MB means 5,000,000 bytes (matches the ingest contract). */
 	const MAX_FILE_BYTES     = 5000000;
-	const MAX_TOTAL_BYTES    = 20000000;
-	const MAX_FILES          = 10;
+	const MAX_TOTAL_BYTES    = 40000000; // Raised from 20 MB with the proof uploads (2026-12-03).
+	// CV + photo + 6 qualification proofs + 5 additional + 10 job proofs + signature = 24.
+	const MAX_FILES          = 25;
 	const MAX_SIGNATURE_DATA = 1000000; // Base64 data URL from the drawing pad.
 
 	const MAX_ADDITIONAL_QUALIFICATIONS = 5;
 	const MAX_EXPERIENCE_ROWS           = 10;
+	const VISIBLE_EXPERIENCE_ROWS       = 2; // The rest open with "Add more jobs".
+
+	/** Proof uploaded under each qualification and job (2026-12-03). */
+	const PROOF_TYPES = array( 'pdf', 'jpg', 'png' );
 
 	const MIN_AGE = 18;
 	const MAX_AGE = 70;
@@ -197,20 +202,47 @@ final class SQF_Config {
 	}
 
 	/**
-	 * Document slots. Each slot has 1 or 2 inputs named "{slot}" or
-	 * "{slot}_1", "{slot}_2".
+	 * Document slots in the Documents section. Each slot has 1 or 2 inputs
+	 * named "{slot}" or "{slot}_1", "{slot}_2". Mark sheets, certificates and
+	 * job proofs are uploaded under each qualification and job instead
+	 * (proof_slot()); the old "mark sheets", "degree", "B.Ed./CTET" and
+	 * "experience letters" slots were removed on 2026-12-03.
 	 *
 	 * required: always | academic | bed_ctet_required | never
 	 */
 	public static function document_slots() {
 		return array(
-			'doc_cv'         => array( 'label' => 'CV / résumé', 'types' => array( 'pdf' ), 'count' => 1, 'required' => 'always' ),
-			'doc_photo'      => array( 'label' => 'Recent photograph', 'types' => array( 'jpg', 'png' ), 'count' => 1, 'required' => 'always' ),
-			'doc_marksheet'  => array( 'label' => 'Class X and XII mark sheets', 'types' => array( 'pdf', 'jpg', 'png' ), 'count' => 2, 'required' => 'academic' ),
-			'doc_degree'     => array( 'label' => 'Degree / PG certificates', 'types' => array( 'pdf', 'jpg', 'png' ), 'count' => 2, 'required' => 'never' ),
-			'doc_bedctet'    => array( 'label' => 'B.Ed. / CTET certificates', 'types' => array( 'pdf', 'jpg', 'png' ), 'count' => 2, 'required' => 'bed_ctet_required', 'teaching' => true ),
-			'doc_experience' => array( 'label' => 'Experience / relieving letters', 'types' => array( 'pdf', 'jpg', 'png' ), 'count' => 2, 'required' => 'never' ),
+			'doc_cv'    => array( 'label' => 'CV / résumé', 'types' => array( 'pdf' ), 'count' => 1, 'required' => 'always' ),
+			'doc_photo' => array( 'label' => 'Recent photograph', 'types' => array( 'jpg', 'png' ), 'count' => 1, 'required' => 'always' ),
 		);
+	}
+
+	/**
+	 * Slot name sent to the dashboard for the proof of one row:
+	 * "proof_class_x" … "proof_ctet" for the fixed qualifications,
+	 * "proof_additional_1" … "_5" and "proof_experience_1" … "_10" for the
+	 * additional qualifications and jobs, numbered in the order they are sent.
+	 */
+	public static function proof_slot( $kind, $key_or_number ) {
+		if ( 'qualification' === $kind ) {
+			return 'proof_' . $key_or_number;
+		}
+		return ( 'additional' === $kind ? 'proof_additional_' : 'proof_experience_' ) . (int) $key_or_number;
+	}
+
+	/** Every proof slot name the dashboard accepts. */
+	public static function proof_slots() {
+		$slots = array();
+		foreach ( array_keys( self::qualification_rows() ) as $key ) {
+			$slots[] = self::proof_slot( 'qualification', $key );
+		}
+		for ( $i = 1; $i <= self::MAX_ADDITIONAL_QUALIFICATIONS; $i++ ) {
+			$slots[] = self::proof_slot( 'additional', $i );
+		}
+		for ( $i = 1; $i <= self::MAX_EXPERIENCE_ROWS; $i++ ) {
+			$slots[] = self::proof_slot( 'experience', $i );
+		}
+		return $slots;
 	}
 
 	/** Input names for a document slot. */

@@ -281,7 +281,13 @@ final class SQF_Sender {
 			throw new SQF_Outbox_Exception( 'local_record_invalid' );
 		}
 
-		$slots = array_merge( array_keys( SQF_Config::document_slots() ), array( 'signature' ) );
+		// Proof slots (form 2026-12-03), plus the four removed slots so that an
+		// application saved by the earlier form and not yet delivered still goes.
+		$slots = array_merge(
+			array_keys( SQF_Config::document_slots() ),
+			SQF_Config::proof_slots(),
+			array( 'doc_marksheet', 'doc_degree', 'doc_bedctet', 'doc_experience', 'signature' )
+		);
 		$parts = array();
 		foreach ( $record['files'] as $file ) {
 			if (

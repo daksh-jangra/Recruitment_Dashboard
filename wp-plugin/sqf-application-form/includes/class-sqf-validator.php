@@ -14,6 +14,9 @@ final class SQF_Validator {
 	/** @var array<string, string> */
 	private $errors = array();
 
+	/** @var array<int, array<string, mixed>> Proof uploads the rows sent need. */
+	private $proofs = array();
+
 	/** @var DateTimeImmutable */
 	private $today;
 
@@ -30,6 +33,7 @@ final class SQF_Validator {
 	 */
 	public function validate( array $post ) {
 		$this->errors = array();
+		$this->proofs = array();
 		$data         = array();
 
 		// --- A. Position -------------------------------------------------------
@@ -130,6 +134,8 @@ final class SQF_Validator {
 			'errors' => $this->errors,
 			'data'   => $data,
 			'job'    => $job,
+			// One required proof upload per qualification and job sent (2026-12-03).
+			'proofs' => $this->proofs,
 		);
 	}
 
@@ -201,6 +207,7 @@ final class SQF_Validator {
 			if ( $parsed ) {
 				$parsed['level'] = $key;
 				$result[]        = $parsed;
+				$this->add_proof( 'proof_q_' . $key, SQF_Config::proof_slot( 'qualification', $key ), $row['label'] );
 				if ( isset( $parsed['passing_year'] ) ) {
 					$years[ $key ] = $parsed['passing_year'];
 				}
@@ -226,6 +233,7 @@ final class SQF_Validator {
 				$parsed['level'] = 'additional';
 				$result[]        = $parsed;
 				++$filled;
+				$this->add_proof( 'proof_qa_' . $index, SQF_Config::proof_slot( 'additional', $filled ), 'additional qualification ' . ( $index + 1 ) );
 			}
 		}
 
@@ -387,6 +395,7 @@ final class SQF_Validator {
 				$total              += $months;
 			}
 			$rows[] = $row;
+			$this->add_proof( 'proof_exp_' . $index, SQF_Config::proof_slot( 'experience', count( $rows ) ), 'experience ' . $n, true );
 		}
 
 		$any_filled = false;
@@ -449,6 +458,23 @@ final class SQF_Validator {
 	// ------------------------------------------------------------------------
 	// Field helpers
 	// ------------------------------------------------------------------------
+
+	/**
+	 * Records that this row needs its proof upload.
+	 *
+	 * @param string $input Name of the file input under the row.
+	 * @param string $slot  Slot name sent to the dashboard.
+	 * @param string $label Row name used in messages.
+	 * @param bool   $job   True for a job (the proof of work), false for a qualification.
+	 */
+	private function add_proof( $input, $slot, $label, $job = false ) {
+		$this->proofs[] = array(
+			'input' => $input,
+			'slot'  => $slot,
+			'label' => $label,
+			'job'   => $job,
+		);
+	}
 
 	private function error( $id, $message ) {
 		if ( ! isset( $this->errors[ $id ] ) ) {

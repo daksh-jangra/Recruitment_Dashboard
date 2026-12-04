@@ -216,28 +216,44 @@ t_ok( false === strpos( implode( ' ', $r['errors'] ), 'EVIL' ), 'error messages 
 // =============================================================================
 t_section( 'Uploads' );
 function upload_set( array $override = array() ) {
+	// CV, photo and one proof under each row fake_application() fills in:
+	// Class X, Class XII, Graduation, B.Ed., CTET and the two jobs.
 	$files = array(
 		'doc_cv'          => files_entry( fixture_write( 'cv.pdf', fake_pdf() ), 'My CV.pdf' ),
 		'doc_photo'       => files_entry( fixture_write( 'photo.jpg', fake_jpeg() ), 'photo.JPG' ),
-		'doc_marksheet_1' => files_entry( fixture_write( 'marks.png', fake_png() ), 'marks.png' ),
-		'doc_bedctet_1'   => files_entry( fixture_write( 'ctet.pdf', fake_pdf() ), 'ctet.pdf' ),
+		'proof_q_class_x'    => files_entry( fixture_write( 'x.png', fake_png() ), 'class10.png' ),
+		'proof_q_class_xii'  => files_entry( fixture_write( 'xii.pdf', fake_pdf() ), 'class12.pdf' ),
+		'proof_q_graduation' => files_entry( fixture_write( 'grad.pdf', fake_pdf() ), 'degree.pdf' ),
+		'proof_q_bed'        => files_entry( fixture_write( 'bed.pdf', fake_pdf() ), 'bed.pdf' ),
+		'proof_q_ctet'       => files_entry( fixture_write( 'ctet.pdf', fake_pdf() ), 'ctet.pdf' ),
+		'proof_exp_0'        => files_entry( fixture_write( 'job1.pdf', fake_pdf() ), 'relieving.pdf' ),
+		'proof_exp_1'        => files_entry( fixture_write( 'job2.jpg', fake_jpeg() ), 'id-card.jpg' ),
 	);
 	return array_merge( $files, $override );
 }
-function check_uploads( array $files, array $post = array(), $job_id = 'tgt-math' ) {
+/** Proof uploads needed for fake_application() with these changes (as the form does). */
+function proofs_for( $job_id = 'tgt-math', array $application = array() ) {
+	return validate( fake_application( array_merge( array( 'job' => $job_id ), $application ) ) )['proofs'];
+}
+function check_uploads( array $files, array $post = array(), $job_id = 'tgt-math', $proofs = null ) {
 	$jobs      = SQF_Config::jobs();
 	$job       = $jobs[ $job_id ];
 	$job['id'] = $job_id;
 	$post      = array_merge( array( 'sig_data' => fake_signature_data_url() ), $post );
 	$u         = new SQF_Uploads( false );
 	$GLOBALS['sqf_keep_alive'][] = $u; // Its temp files live as long as the instance.
-	return $u->validate( $files, $post, $job );
+	return $u->validate( $files, $post, $job, null === $proofs ? proofs_for( $job_id ) : $proofs );
 }
 $r = check_uploads( upload_set() );
-t_eq( $r['errors'], array(), 'CV + photo + mark sheet + CTET certificate + drawn signature accepted' );
-t_eq( count( $r['files'] ), 5, 'five files returned (including signature)' );
+t_eq( $r['errors'], array(), 'CV + photo + 5 qualification proofs + 2 job proofs + drawn signature accepted' );
+t_eq( count( $r['files'] ), 10, 'ten files returned (including signature)' );
 t_eq( $r['files'][1]['extension'], 'jpg', '.JPG normalised to jpg' );
 t_eq( end( $r['files'] )['source'] ?? '', 'drawn', 'signature marked as drawn' );
+t_eq(
+	array_values( array_filter( array_column( $r['files'], 'slot' ), static function ( $s ) { return 0 === strpos( $s, 'proof_' ); } ) ),
+	array( 'proof_class_x', 'proof_class_xii', 'proof_graduation', 'proof_bed', 'proof_ctet', 'proof_experience_1', 'proof_experience_2' ),
+	'each proof is sent under its row\'s slot'
+);
 
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'cv.png', fake_png() ), 'cv.png' ) ) ) );
 t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'CV as PNG rejected (CV must be PDF)' );
@@ -271,32 +287,69 @@ t_ok( isset( $r['errors']['sqf-doc_cv'] ), 'missing required CV rejected' );
 $files = upload_set();
 unset( $files['doc_photo'] );
 t_ok( isset( check_uploads( $files )['errors']['sqf-doc_photo'] ), 'missing required photo rejected' );
-$files = upload_set();
-unset( $files['doc_marksheet_1'] );
-t_ok( isset( check_uploads( $files )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet required for academic post' );
-t_ok( ! isset( check_uploads( $files, array(), 'coach-badminton' )['errors']['sqf-doc_marksheet_1'] ), 'mark sheet optional for sports post' );
-$files = upload_set();
-unset( $files['doc_bedctet_1'] );
-t_ok( isset( check_uploads( $files )['errors']['sqf-doc_bedctet_1'] ), 'B.Ed./CTET certificate required for TGT' );
-t_ok( ! isset( check_uploads( $files, array(), 'yoga-teacher' )['errors']['sqf-doc_bedctet_1'] ), 'B.Ed./CTET certificate optional for Yoga Teacher' );
-$r = check_uploads( upload_set( array( 'doc_bedctet_1' => files_entry( fixture_write( 'bed.pdf', fake_pdf() ), 'bed.pdf' ) ) ), array(), 'coach-badminton' );
-t_ok( ! in_array( 'doc_bedctet', array_column( $r['files'], 'slot' ), true ), 'B.Ed./CTET document ignored for sports post' );
 $arr = upload_set( array( 'doc_cv' => array( 'name' => array( 'a.pdf' ), 'tmp_name' => array( '/x' ), 'error' => array( 0 ), 'size' => array( 1 ) ) ) );
 t_ok( isset( check_uploads( $arr )['errors']['sqf-doc_cv'] ), 'array-style upload for a single input ignored (treated as missing)' );
 $r = check_uploads( upload_set( array( 'doc_cv' => files_entry( fixture_write( 'cv2.pdf', fake_pdf() ), '../../../etc/evil.pdf' ) ) ) );
 t_eq( $r['files'][0]['original_name'] ?? null, 'evil.pdf', 'path components stripped from original filename' );
+foreach ( array( 'doc_marksheet_1', 'doc_degree_1', 'doc_bedctet_1', 'doc_experience_1' ) as $old ) {
+	$r = check_uploads( upload_set( array( $old => files_entry( fixture_write( "old-{$old}.pdf", fake_pdf() ), 'old.pdf' ) ) ) );
+	t_ok( ! in_array( substr( $old, 0, -2 ), array_column( $r['files'], 'slot' ), true ), "removed upload {$old} is ignored if sent" );
+}
+
+t_section( 'Uploads: proof under each qualification and job (2026-12-03)' );
+$files = upload_set();
+unset( $files['proof_q_class_x'] );
+$r = check_uploads( $files );
+t_eq( $r['errors']['sqf-proof_q_class_x'] ?? '', 'Upload the mark sheet or certificate for Class X.', 'Class X without its mark sheet: error under Class X' );
+$files = upload_set();
+unset( $files['proof_exp_1'] );
+$r = check_uploads( $files );
+t_ok( 0 === strpos( $r['errors']['sqf-proof_exp_1'] ?? '', 'Upload a proof for experience 2, for example an experience letter' ), 'job 2 without its proof: error under job 2' );
+$r = check_uploads( upload_set( array( 'proof_exp_0' => files_entry( fixture_write( 'job.gif', "GIF89a\x01\x00\x01\x00" ), 'job.gif' ) ) ) );
+t_ok( isset( $r['errors']['sqf-proof_exp_0'] ), 'proof that is not PDF, JPG or PNG rejected' );
+$r = check_uploads( upload_set( array( 'proof_exp_0' => files_entry( fixture_write( 'jobbig.pdf', fake_pdf_of_size( 5000001 ) ), 'job.pdf' ) ) ) );
+t_ok( false !== strpos( $r['errors']['sqf-proof_exp_0'] ?? '', '5 MB' ), 'proof over 5 MB rejected' );
+$r = check_uploads( upload_set( array( 'proof_q_post_graduation' => files_entry( fixture_write( 'pg.pdf', fake_pdf() ), 'pg.pdf' ) ) ) );
+t_ok( empty( $r['errors'] ) && ! in_array( 'proof_post_graduation', array_column( $r['files'], 'slot' ), true ), 'file under an empty qualification (Post graduation) is ignored, not sent' );
+$r = check_uploads( upload_set( array( 'proof_exp_5' => files_entry( fixture_write( 'job6.pdf', fake_pdf() ), 'job6.pdf' ) ) ) );
+t_eq( count( $r['files'] ), 10, 'file under an empty job box is ignored, not sent' );
+// Sports post: B.Ed. and CTET rows are hidden and discarded, so are their proofs.
+$sports = upload_set();
+$r      = check_uploads( $sports, array(), 'coach-badminton' );
+t_ok( empty( $r['errors'] ), 'sports post: proofs accepted' );
+t_ok( ! array_intersect( array( 'proof_bed', 'proof_ctet' ), array_column( $r['files'], 'slot' ) ), 'sports post: B.Ed./CTET proofs ignored (rows not sent)' );
+// Additional qualification: proof required once it is filled in.
+$extra  = array( 'qa' => array( array( 'name' => 'Diploma in Yoga', 'board' => 'Test Institute', 'year' => '2019', 'grade' => '75%', 'subjects' => 'Yoga' ) ) );
+$proofs = proofs_for( 'tgt-math', $extra );
+$r      = check_uploads( upload_set(), array(), 'tgt-math', $proofs );
+t_eq( $r['errors']['sqf-proof_qa_0'] ?? '', 'Upload the mark sheet or certificate for additional qualification 1.', 'additional qualification without its certificate: error' );
+$r = check_uploads( upload_set( array( 'proof_qa_0' => files_entry( fixture_write( 'qa.pdf', fake_pdf() ), 'qa.pdf' ) ) ), array(), 'tgt-math', $proofs );
+t_ok( in_array( 'proof_additional_1', array_column( $r['files'], 'slot' ), true ), 'additional qualification certificate sent as proof_additional_1' );
+// Fresher: no job proofs.
+$fresher = proofs_for( 'tgt-math', array( 'fresher' => '1', 'exp' => array( array( 'designation' => '', 'organisation' => '', 'post_held' => '', 'from' => '', 'to' => '', 'current' => '' ), array( 'designation' => '', 'organisation' => '', 'post_held' => '', 'from' => '', 'to' => '', 'current' => '' ) ), 'current_ctc' => '', 'notice_period' => '' ) );
+t_eq( array_filter( array_column( $fresher, 'job' ) ), array(), 'fresher: no job proof asked for' );
+$files = upload_set();
+unset( $files['proof_exp_0'], $files['proof_exp_1'] );
+t_ok( empty( check_uploads( $files, array(), 'tgt-math', $fresher )['errors'] ), 'fresher: accepted without job proofs' );
+// Jobs are numbered in the order sent: a job in box 4 alone is job 1 to the dashboard.
+$gap = proofs_for( 'tgt-math', array( 'exp' => array( 1 => array( 'designation' => '', 'organisation' => '', 'post_held' => '', 'from' => '', 'to' => '', 'current' => '' ), 3 => array( 'designation' => 'Coach', 'organisation' => 'Gap School', 'post_held' => 'Coach', 'from' => '2022-01', 'to' => '2023-01' ) ) ) );
+t_eq( array_column( array_values( array_filter( $gap, static function ( $p ) { return $p['job']; } ) ), 'slot', 'input' ), array( 'proof_exp_0' => 'proof_experience_1', 'proof_exp_3' => 'proof_experience_2' ), 'job proofs numbered in the order the jobs are sent' );
 
 t_section( 'Uploads: totals' );
-$all = upload_set();
-foreach ( array( 'doc_marksheet_2', 'doc_degree_1', 'doc_degree_2', 'doc_bedctet_1', 'doc_bedctet_2', 'doc_experience_1', 'doc_experience_2' ) as $i => $input ) {
-	$all[ $input ] = files_entry( fixture_write( "extra{$i}.pdf", fake_pdf() ), "extra{$i}.pdf" );
+// Nine 4.6 MB files (CV + 8 proofs, one for an additional qualification) = 41.4 MB.
+$big = upload_set( array( 'proof_qa_0' => files_entry( fixture_write( 'bigqa.pdf', fake_pdf_of_size( 4600000 ) ), 'qa.pdf' ) ) );
+foreach ( array( 'doc_cv', 'proof_q_class_x', 'proof_q_class_xii', 'proof_q_graduation', 'proof_q_bed', 'proof_q_ctet', 'proof_exp_0', 'proof_exp_1', 'doc_photo' ) as $i => $input ) {
+	$name          = 'doc_photo' === $input ? "big{$i}.jpg" : "big{$i}.pdf";
+	$content       = 'doc_photo' === $input ? fake_jpeg() : fake_pdf_of_size( 4600000 );
+	$big[ $input ] = files_entry( fixture_write( $name, $content ), $name );
 }
-t_ok( isset( check_uploads( $all )['errors']['sqf-documents'] ), '10 documents + signature (11 files) rejected' );
-$big = upload_set();
-foreach ( array( 'doc_cv', 'doc_marksheet_1', 'doc_marksheet_2', 'doc_degree_1', 'doc_degree_2' ) as $i => $input ) {
-	$big[ $input ] = files_entry( fixture_write( "big{$i}.pdf", fake_pdf_of_size( 4500000 ) ), "big{$i}.pdf" );
+t_ok( isset( check_uploads( $big, array(), 'tgt-math', $proofs )['errors']['sqf-documents'] ), 'over 40,000,000 bytes in total rejected' );
+t_eq( SQF_Uploads::total_message(), 'Your files are too large in total. Upload files totalling no more than 40 MB.', 'total limit message says 40 MB' );
+$most = upload_set();
+foreach ( array( 'doc_cv', 'proof_q_class_x', 'proof_q_class_xii', 'proof_q_graduation', 'proof_q_bed', 'proof_q_ctet', 'proof_exp_0', 'proof_exp_1' ) as $i => $input ) {
+	$most[ $input ] = files_entry( fixture_write( "most{$i}.pdf", fake_pdf_of_size( 4900000 ) ), "most{$i}.pdf" );
 }
-t_ok( isset( check_uploads( $big )['errors']['sqf-documents'] ), 'over 20,000,000 bytes in total rejected' );
+t_ok( ! isset( check_uploads( $most )['errors']['sqf-documents'] ), 'just under 40 MB in total accepted (was over the old 20 MB limit)' );
 
 t_section( 'Uploads: signature' );
 t_ok( isset( check_uploads( upload_set(), array( 'sig_data' => fake_signature_data_url( false ) ) )['errors']['sqf-signature'] ), 'blank drawn signature rejected' );
@@ -379,7 +432,7 @@ t_eq( substr( sprintf( '%o', fileperms( $dir . '/submission.json' ) ), -4 ), '06
 $json = json_decode( file_get_contents( $dir . '/submission.json' ), true );
 t_eq( $json['reference'], $res['meta']['reference'], 'record contains the reference' );
 t_eq( $json['submitted_at'], '2026-12-01T09:00:00Z', 'submitted time stored in UTC' );
-t_eq( count( $json['files'] ), 5, 'five files recorded' );
+t_eq( count( $json['files'] ), 10, 'ten files recorded (CV, photo, 7 proofs, signature)' );
 $ok_names = true;
 foreach ( $json['files'] as $f ) {
 	$path = $dir . '/files/' . $f['stored_name'];

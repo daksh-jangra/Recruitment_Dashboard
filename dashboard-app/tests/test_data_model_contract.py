@@ -1,4 +1,5 @@
 import json
+import sys
 import unittest
 from pathlib import Path
 
@@ -71,7 +72,8 @@ class ApplicantDataModelTests(unittest.TestCase):
             "experience_section": "qualifications",
             "employment_section": "experiences",
             "documents_section": "notice_period",
-            "declaration_section": "doc_experience_2",
+            # The proof fields (form of 2026-12-03) come after the old document fields.
+            "declaration_section": "proof_experience_10",
             "submission_metadata_section": "talent_pool_consent",
         }
 
@@ -120,6 +122,18 @@ class ApplicantDataModelTests(unittest.TestCase):
         self.assertEqual(fields["declaration_signature"]["fieldtype"], "Attach Image")
         # The CV goes into HRMS's own resume_attachment field.
         self.assertIn('("doc_cv", 1): "resume_attachment"', api_source)
+
+    def test_every_proof_slot_has_an_attach_field(self):
+        sys.path.insert(0, str(PACKAGE_ROOT.parent))
+        from recruitment_dashboard.ingest_security import PROOF_SLOTS
+
+        fields = {field["fieldname"]: field for field in self.custom_fields}
+        self.assertEqual(len(PROOF_SLOTS), 21)
+        for slot in PROOF_SLOTS:
+            with self.subTest(field=slot):
+                self.assertEqual(fields[slot]["fieldtype"], "Attach")
+        api_source = (PACKAGE_ROOT / "api.py").read_text()
+        self.assertIn("ATTACH_FIELDS[(_slot, 1)] = _slot", api_source)
 
     def test_declaration_and_submission_metadata_are_read_only(self):
         fields = {field["fieldname"]: field for field in self.custom_fields}

@@ -280,12 +280,66 @@ class ManifestAndUploadTests(unittest.TestCase):
         with self.assertRaises(UploadTooLargeError):
             validate_payload(record, now=NOW)
         record, _ = fresh()
-        for n in range(4):
-            entry = file_entry("doc_degree" if n < 2 else "doc_experience", b"x", "application/pdf")
-            entry["size"] = 5_000_000
-            record["files"].append(entry)
+        record["files"][0]["size"] = 5_000_000
+        for slot in ("doc_marksheet", "doc_degree", "doc_bedctet", "doc_experience"):
+            for _n in range(2):
+                entry = file_entry(slot, b"x", "application/pdf")
+                entry["size"] = 5_000_000
+                record["files"].append(entry)
         with self.assertRaises(UploadTooLargeError):
-            validate_payload(record, now=NOW)  # over 20,000,000 in total
+            validate_payload(record, now=NOW)  # over 40,000,000 in total
+
+    def test_current_form_needs_one_proof_per_row(self):
+        record, _ = fake_submission(now=NOW, seed=8, proofs=True)
+        slots = [e["slot"] for e in validate_payload(record, now=NOW)["files"]]
+        self.assertEqual(
+            sorted(s for s in slots if s.startswith("proof_")),
+            ["proof_class_x", "proof_class_xii", "proof_experience_1"],
+        )
+
+        def without(slot):
+            changed = copy.deepcopy(record)
+            changed["files"] = [e for e in changed["files"] if e["slot"] != slot]
+            return changed
+
+        for slot in ("proof_class_x", "proof_class_xii", "proof_experience_1"):
+            with self.subTest(missing=slot), self.assertRaises(PayloadError):
+                validate_payload(without(slot), now=NOW)
+
+        extra = {
+            "proof for a job not sent": file_entry("proof_experience_2", b"%PDF", "application/pdf"),
+            "proof for an additional row not sent": file_entry("proof_additional_1", b"%PDF", "application/pdf"),
+            "proof for a qualification not sent": file_entry("proof_graduation", b"%PDF", "application/pdf"),
+            "old mark sheet slot": file_entry("doc_marksheet", b"%PDF", "application/pdf"),
+            "two proofs for one job": file_entry("proof_experience_1", b"%PDF", "application/pdf"),
+        }
+        for label, entry in extra.items():
+            changed = copy.deepcopy(record)
+            changed["files"].append(entry)
+            with self.subTest(extra=label), self.assertRaises(PayloadError):
+                validate_payload(changed, now=NOW)
+
+        # A fresher sends no job, so no job proof.
+        fresher = without("proof_experience_1")
+        fresher["fresher"], fresher["experience"], fresher["total_experience_months"] = True, [], 0
+        self.assertTrue(validate_payload(fresher, now=NOW)["fresher"])
+
+        # Additional qualifications are numbered in the order they are sent.
+        two = copy.deepcopy(record)
+        for n in (1, 2):
+            two["qualifications"].append({
+                "qualification": f"Diploma {n}", "board_institute_university": "Example Institute",
+                "passing_year": 2010, "percentage_grade": "70%", "subjects": "", "level": "additional"})
+            two["files"].append(file_entry(f"proof_additional_{n}", b"%PDF", "application/pdf"))
+        self.assertEqual(len(validate_payload(two, now=NOW)["files"]), len(record["files"]) + 2)
+
+    def test_earlier_form_sends_no_proofs(self):
+        record, _ = fresh()
+        self.assertEqual(record["form_version"], "form-spec-2026-12-01")
+        validate_payload(record, now=NOW)  # still accepted, without proofs
+        record["files"].append(file_entry("proof_class_x", b"%PDF", "application/pdf"))
+        with self.assertRaises(PayloadError):
+            validate_payload(record, now=NOW)
 
     def test_uploads_must_match_the_list_exactly(self):
         record, files = fresh()
