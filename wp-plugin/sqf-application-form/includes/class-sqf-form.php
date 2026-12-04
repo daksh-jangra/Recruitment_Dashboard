@@ -125,14 +125,26 @@ final class SQF_Form {
 			self::server_error( 'no_client_ip', $uuid );
 			return;
 		}
-		$rate_key = 'sqf_rl_' . substr( hash_hmac( 'sha256', $ip, self::token_key() ), 0, 32 );
-		$count    = (int) get_transient( $rate_key );
-		if ( $count >= SQF_Config::RATE_LIMIT_MAX ) {
-			self::$state['errors'] = array( 'sqf-form' => 'Too many attempts. Please wait 15 minutes and try again.' );
+		if ( ! SQF_Rate_Limit::begin( $ip, self::token_key(), $now ) ) {
+			self::$state['errors'] = array( 'sqf-form' => 'Too many attempts. Please wait an hour and try again.' );
 			SQF_Security::log( 'rejected', array( 'code' => 'rate_limited', 'uuid' => $uuid ) );
 			return;
 		}
+		$kept = false;
+		try {
+			$kept = self::accept( $uuid, $ip );
+		} finally {
+			if ( ! $kept ) {
+				SQF_Rate_Limit::release( $ip, self::token_key(), time() );
+			}
+		}
+	}
 
+	/**
+	 * Checks and stores one application. Returns false if it was not stored
+	 * (so its rate-limit slot is given back); on success it redirects and exits.
+	 */
+	private static function accept( $uuid, $ip ) {
 		$now_utc   = self::now_utc();
 		$validator = new SQF_Validator( $now_utc->setTimezone( new DateTimeZone( SQF_Config::TIMEZONE ) ) );
 		$result    = $validator->validate( self::$state['values'] );
@@ -143,7 +155,7 @@ final class SQF_Form {
 		if ( $errors ) {
 			self::$state['errors'] = self::ordered_errors( $errors );
 			SQF_Security::log( 'rejected', array( 'code' => 'validation', 'uuid' => $uuid, 'errors' => array_keys( $errors ) ) );
-			return;
+			return false;
 		}
 
 		$record                 = $result['data'];
@@ -172,19 +184,18 @@ final class SQF_Form {
 			}
 		} catch ( SQF_Outbox_Exception $e ) {
 			self::server_error( $e->getMessage(), $uuid );
-			return;
+			return false;
 		} finally {
 			$uploads->cleanup();
 		}
 
 		if ( 'stored' !== $stored['status'] && 'duplicate' !== $stored['status'] ) {
 			self::server_error( 'store_status_' . $stored['status'], $uuid );
-			return;
+			return false;
 		}
 
 		$meta = $stored['meta'];
 		if ( 'stored' === $stored['status'] ) {
-			set_transient( $rate_key, $count + 1, SQF_Config::RATE_LIMIT_WINDOW );
 			SQF_Security::log(
 				'accepted',
 				array(
@@ -197,6 +208,9 @@ final class SQF_Form {
 			SQF_Delivery::queue( $meta['submission_uuid'] );
 		} else {
 			SQF_Security::log( 'duplicate', array( 'uuid' => $uuid, 'reference' => $meta['reference'] ) );
+			// The same application again: it does not use up a slot. (The
+			// redirect below exits, so the caller's clean-up never runs.)
+			SQF_Rate_Limit::release( $ip, self::token_key(), time() );
 		}
 
 		$done = bin2hex( random_bytes( 16 ) );

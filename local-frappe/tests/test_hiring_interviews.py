@@ -231,9 +231,14 @@ def test_stage_moves(b, refs):
     record("HR Admin: Shortlisted → On hold, HRMS status Hold", st == {"hr_stage": "On hold", "status": "Hold"}, st)
     s, _m = move(b[ADMIN], a, "Shortlisted", "On hold")
     record("On hold → Shortlisted directly is refused (use Back)", s == 417, s)
-    s, m = move(b[MANAGER], a, "back", "On hold")
+    s, _m = move(b[MANAGER], a, "back", "On hold", details="ring 98765 43210")
+    record("Back from On hold: phone number in the note is refused", s == 417, s)
+    s, m = move(b[MANAGER], a, "back", "On hold", details="Section confirmed")
     st = stage_of(a)
     record("Back from On hold returns to Shortlisted", s == 200 and st["hr_stage"] == "Shortlisted" and st["status"] == "Open", (s, m, st))
+    ev = events(a, "Stage changed")
+    record("…and the note is kept in the history (review 2026-12-04)",
+           ev and ev[-1]["to_stage"] == "Shortlisted" and ev[-1].get("reason") == "Section confirmed", ev[-1:] if ev else ev)
 
     # Reject: reasons
     bref = refs["b"]
@@ -477,8 +482,21 @@ def test_feedback(b, refs, ctx):
     for label, over in bad.items():
         s, _m = post(b[INTERVIEWER], "give_feedback", dict(good, interview=ctx["today_iv"], **over))
         record(f"feedback refused: {label}", s == 417, s)
-    s, _m = post(b[INTERVIEWER], "give_feedback", dict(good, interview=ctx["today_iv"]))
-    record("Interviewer sends feedback on the day", s == 200, s)
+    # Review 2026-12-04: two sends at the same moment (double click, two tabs)
+    # save one feedback; the other is told it was already sent.
+    answers = []
+    def send():
+        answers.append(post(b[INTERVIEWER], "give_feedback", dict(good, interview=ctx["today_iv"]))[0])
+    threads = [threading.Thread(target=send) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    record("Interviewer sends feedback on the day (two sends at once: one saved, one refused)",
+           sorted(answers) == [200, 417], answers)
+    saved = db("result = frappe.db.count('Interview Feedback', {'interview': P['i'], 'interviewer': P['u'], 'docstatus': 1})",
+               i=ctx["today_iv"], u=USERS[INTERVIEWER])
+    record("…exactly one feedback stored", saved == 1, saved)
     s, _m = post(b[INTERVIEWER], "give_feedback", dict(good, interview=ctx["today_iv"]))
     record("second feedback refused (cannot be changed)", s == 417, s)
     fb = db("""f = frappe.get_all('Interview Feedback', filters={'interview': P['i']}, fields=['name','interviewer','result','docstatus'])
@@ -494,6 +512,16 @@ result = {'f': f, 'rows': {r.skill: r.rating for r in rows}}""", i=ctx["today_iv
     record("HR Admin on the panel sends feedback", s == 200, s)
     s, d, _ = get_json(b[MANAGER], "list_interviews")
     record("both sent: interview moves to 'Waiting for decision'", any(r["interview"] == ctx["today_iv"] for r in d["tabs"]["decision"]))
+    # Agreed 2026-12-04: no "independent opinion" rule. Panel members see each
+    # other's ratings and comments, on their own interviews only.
+    s, d, _ = get_json(b[INTERVIEWER], "get_interview_candidate", {"reference": refs["a"]})
+    mine = [r for r in (d or {}).get("interviews", []) if r["interview"] == ctx["today_iv"]]
+    fbk = mine[0].get("feedback", []) if mine else []
+    record("Interviewer sees the whole panel's feedback (2 entries, with results and ratings)",
+           s == 200 and len(fbk) == 2 and {f["result"] for f in fbk} == {"Cleared", "Rejected"}
+           and all(isinstance(f["rating"], (int, float)) for f in fbk), fbk)
+    record("…including the colleague's comment", any(f["result"] == "Rejected" and f["comments"] for f in fbk), fbk)
+    record("…but not the panel's email addresses", mine and "panel" not in mine[0], mine and list(mine[0]))
 
 
 def test_change_cancel(b, refs, ctx):
@@ -533,12 +561,23 @@ second = interviews.send_reminders()
 frappe.db.commit()
 result = {'first': first, 'second': second, 'flags': frappe.db.get_value('Interview', P['i'], ['hr_reminded_day', 'hr_reminded_hour'], as_dict=True),
           'cross_midnight': end.date() != start.date()}""", i=iv)
-    record("reminder job sends both reminders once (1 day, 1 hour)", sent["first"] == 2 and sent["second"] == 0
+    # Review 2026-12-04: with under an hour to go, only the hour reminder goes
+    # out; the day one is marked done without sending.
+    record("under an hour to go: one reminder (the hour one), sent once", sent["first"] == 1 and sent["second"] == 0
            and sent["flags"] == {"hr_reminded_day": 1, "hr_reminded_hour": 1}, sent)
-    msgs = wait_mail(4)
-    record("reminders: one email per person (candidate + 1 interviewer, 2 reminders)", len(msgs) == 4 and all(len(m["to"]) == 1 for m in msgs), len(msgs))
+    msgs = wait_mail(2)
+    record("reminders: one email per person (candidate + 1 interviewer)", len(msgs) == 2 and all(len(m["to"]) == 1 for m in msgs), len(msgs))
+    record("…saying 'in about an hour' with the time, never 'tomorrow'",
+           msgs and all("in about an hour (" in m["subject"] and "tomorrow" not in m["subject"] for m in msgs), [m["subject"] for m in msgs])
     joined = " ".join(m["text"] + m["html"] + m["subject"] for m in msgs)
     record("reminders contain no applicant name", NAMES["a"] not in joined)
+    words = db("""from datetime import datetime
+from recruitment_dashboard.hiring import interviews as I
+now = datetime(2026, 12, 4, 9, 0)
+result = [I.reminder_when('day', datetime(2026, 12, 4, 15, 0), now), I.reminder_when('day', datetime(2026, 12, 5, 8, 30), now),
+          I.reminder_when('hour', datetime(2026, 12, 4, 9, 50), now), I.reminder_when('day', datetime(2026, 12, 4, 23, 30), datetime(2026, 12, 4, 0, 10))]""")
+    record("day reminder wording: 'today at 15:00' later the same day, 'tomorrow at 08:30' the next day",
+           words == ["today at 15:00", "tomorrow at 08:30", "in about an hour (09:50)", "today at 23:30"], words)
     # Put it back to tomorrow for the cancel test.
     db("frappe.db.set_value('Interview', P['i'], {'scheduled_on': P['d']}, update_modified=False)\nfrappe.db.commit()", i=iv, d=ctx["tomorrow"])
 

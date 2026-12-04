@@ -250,6 +250,14 @@ final class SQF_Uploads {
 				$this->error( $id, $type_message );
 				return null;
 			}
+			// Decoding needs about 5 bytes a pixel. A very large photo (a 48 MP
+			// signature photo can be under 5 MB) used to stop PHP with a fatal
+			// error and lose the whole form (review 2026-12-04). Check first and
+			// ask for a smaller picture instead.
+			if ( ! self::fits_in_memory( (int) $info[0], (int) $info[1] ) ) {
+				$this->error( $id, "The picture for {$label} is too large to check. Upload a smaller photo (for example a cropped picture or a screenshot)." );
+				return null;
+			}
 			// The dashboard decodes every image completely and refuses damaged
 			// or cut-off ones (PIL Image.load); getimagesize reads only the header.
 			if ( ! self::image_decodes( $content ) ) {
@@ -421,6 +429,35 @@ final class SQF_Uploads {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * True if decoding a width x height image fits in PHP's memory limit, after
+	 * raising it for image work. GD keeps 4 bytes a pixel plus row overhead;
+	 * 5 bytes a pixel and 16 MB spare leave room for the rest of the request.
+	 */
+	public static function fits_in_memory( $width, $height, $limit = null ) {
+		self::raise_image_memory();
+		if ( null === $limit ) {
+			$limit = self::to_bytes( (string) ini_get( 'memory_limit' ) );
+		}
+		if ( $limit <= 0 ) {
+			return true; // -1: no limit.
+		}
+		$need = $width * $height * 5 + 16 * 1024 * 1024;
+		return memory_get_usage() + $need <= $limit;
+	}
+
+	/** "256M" → bytes (PHP shorthand: K, M, G). "-1" stays -1. */
+	public static function to_bytes( $value ) {
+		if ( function_exists( 'wp_convert_hr_to_bytes' ) ) {
+			return (int) wp_convert_hr_to_bytes( $value );
+		}
+		$value = strtolower( trim( $value ) );
+		$bytes = (int) $value;
+		$unit  = substr( $value, -1 );
+		$scale = array( 'k' => 1024, 'm' => 1048576, 'g' => 1073741824 );
+		return isset( $scale[ $unit ] ) ? $bytes * $scale[ $unit ] : $bytes;
 	}
 
 	/** Makes room to decode a large phone photo (up to MAX_IMAGE_PIXELS) in GD. */
