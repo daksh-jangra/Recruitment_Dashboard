@@ -707,3 +707,70 @@ def get_team():
         "session_hours": (frappe.db.get_single_value("System Settings", "session_expiry") or "").split(":")[0],
         "code_minutes": 5,
     }
+
+
+# --- Clearing out old applications (checkpoint 8) -------------------------------
+# Settings, HR Admin only (rules.SCREEN_ROLES["settings"]). Deleting is POST
+# only and needs the reference typed again as `confirm`.
+
+_BLOCKED_TEXT = {
+    "joined": "This person has joined. Joined applications are never deleted.",
+    "employee_record": "This application is linked to an offer or employee record, so it cannot be deleted here.",
+}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_clean_out():
+    """What the nightly clean-out will delete, what is undecided for over a
+    year, and the deletions so far."""
+    from recruitment_dashboard.hiring import retention
+
+    require_screen("settings")
+    due = retention.due()
+    return {
+        "months": {"rejected": rules.KEEP_REJECTED_MONTHS, "talent": rules.KEEP_TALENT_POOL_MONTHS,
+                   "undecided": rules.LIST_UNDECIDED_MONTHS},
+        "due": [{"reference": r.reference, "job_title": r.job_title, "rejected_at": applicants._iso(r.rejected_at),
+                 "talent_pool": bool(r.talent_pool)} for r in due],
+        "undecided": [{"reference": r.reference, "job_title": r.job_title, "stage": r.stage,
+                       "since": applicants._iso(r.since)} for r in retention.undecided()],
+        "reasons": [{"key": k, "label": v} for k, v in rules.DELETE_REASONS.items()],
+        "log": retention.deletion_log(),
+    }
+
+
+@frappe.whitelist(methods=["GET"])
+def check_deletion(reference=None):
+    """Before deleting on request: which application this is, and whether it may be deleted."""
+    from recruitment_dashboard.hiring import retention
+
+    require_screen("settings")
+    name = applicants.find_name(reference)
+    row = frappe.db.get_value("Job Applicant", name, ["job_title", "hr_stage", "received_at", "creation"], as_dict=True)
+    row.job_title = frappe.db.get_value("Job Opening", row.job_title, "job_title") or row.job_title
+    problem = retention.blocker(name)
+    return {
+        "reference": reference, "job_title": row.job_title, "stage": row.hr_stage or "New",
+        "applied_at": applicants._iso(row.received_at or row.creation),
+        "can_delete": problem is None, "problem": _BLOCKED_TEXT.get(problem),
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_on_request(reference=None, confirm=None, reason=None):
+    """Permanently delete one application (HR Admin). No recycle bin; the
+    applicant is not emailed; history keeps the reference number only."""
+    from recruitment_dashboard.hiring import retention
+
+    require_screen("settings")
+    if reason not in rules.DELETE_REASONS:
+        frappe.throw("Choose a reason.", frappe.ValidationError)
+    name = applicants.find_name(reference)
+    if confirm != reference:
+        frappe.throw("Type the reference number again to confirm.", frappe.ValidationError)
+    try:
+        retention.delete_application(name, rules.DELETE_REASONS[reason], user=frappe.session.user,
+                                     ip=getattr(frappe.local, "request_ip", None))
+    except retention.CannotDelete as exc:
+        frappe.throw(_BLOCKED_TEXT.get(str(exc), "This application cannot be deleted."), frappe.ValidationError)
+    return {"reference": reference, "log": retention.deletion_log()}

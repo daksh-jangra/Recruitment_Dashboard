@@ -48,7 +48,8 @@ ACTIVITY_SQL = f"""
 """
 
 EVENT_SQL = """
-    select e.creation as at, e.user as user, e.event as action, ja.reference_number as reference,
+    select e.creation as at, e.user as user, e.event as action,
+        coalesce(ja.reference_number, e.reference_number) as reference,
         e.from_stage, e.to_stage, e.detail, e.ip_address as ip
     from `tabHiring Event` e
     left join `tabJob Applicant` ja on ja.name = e.applicant
@@ -107,6 +108,8 @@ def list_audit(args):
     for r in rows:
         if r.user == "Administrator":
             who = "Administrator"
+        elif not r.user and r.action == "Application deleted":
+            who = "Automatic clean-out"  # The nightly job (checkpoint 8).
         elif r.user in known:
             who = names.get(r.user)
         else:

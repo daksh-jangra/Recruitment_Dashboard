@@ -35,6 +35,8 @@ web_include_css = ["/assets/recruitment_dashboard/hiring/login.css"]
 # Virus scan, photo metadata removal and the first application record for any
 # applicant still waiting (also catches up if the scanner was down).
 scheduler_events = {
+    # Checkpoint 8: delete rejected applications whose time is up (long queue).
+    "daily_long": ["recruitment_dashboard.hiring.retention.run_clean_out"],
     "cron": {
         "*/5 * * * *": [
             "recruitment_dashboard.hiring.documents.process_waiting",

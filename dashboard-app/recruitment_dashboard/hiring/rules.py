@@ -391,10 +391,12 @@ AUDIT_KINDS = {
     "interviews": ("Interview scheduled", "Interview changed", "Interview cancelled",
                    "Interview feedback given", "Interview decided", "Interview invitation sent"),
     "emails": ("Email sent", "Email held", "Email withdrawn", "Applied again"),
+    "deleted": ("Application deleted",),
 }
 AUDIT_KIND_LABELS = {
     "sign_in": "Sign-in", "stage": "Stage changes", "reveal": "Personal details revealed",
     "documents": "Documents", "notes": "Notes", "interviews": "Interviews", "emails": "Emails and duplicates",
+    "deleted": "Deleted applications",
 }
 AUDIT_PAGE_SIZE = 50
 _REFERENCE = re.compile(r"^SQF-\d{6}-[A-Z0-9]{6}$")
@@ -644,3 +646,16 @@ def check_rating(value):
     except (TypeError, ValueError):
         return None
     return number if 1 <= number <= 5 and str(value).strip() == str(number) else None
+
+
+# --- Clearing out old applications (checkpoint 8) ------------------------------
+# Agreed 2026-12-03; easy to change. See hiring/retention.py.
+KEEP_REJECTED_MONTHS = 12     # after the rejection
+KEEP_TALENT_POOL_MONTHS = 24  # after the rejection, if the applicant agreed to the talent pool
+LIST_UNDECIDED_MONTHS = 12    # undecided this long: listed for HR Admin, never deleted automatically
+KEEP_RULE_TEXT = {
+    "rejected": f"Automatic: rejected over {KEEP_REJECTED_MONTHS} months ago",
+    "talent": f"Automatic: talent pool, rejected over {KEEP_TALENT_POOL_MONTHS} months ago",
+}
+# Reasons HR Admin can give when deleting on request (no free text: no personal data).
+DELETE_REASONS = {"asked": "Applicant asked", "other": "Other"}

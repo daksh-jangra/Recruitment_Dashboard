@@ -200,6 +200,8 @@ class HooksAndFilesTests(unittest.TestCase):
         setup_py = (PACKAGE_ROOT / "hiring" / "setup.py").read_text()
         self.assertIn("ensure_roles()", setup_py.split("def after_migrate")[1])
         self.assertIn("recruitment_dashboard.hiring.interviews.send_reminders", self.hooks["scheduler_events"]["cron"]["*/5 * * * *"])
+        # Checkpoint 8: the nightly clean-out runs on the long queue.
+        self.assertEqual(self.hooks["scheduler_events"]["daily_long"], ["recruitment_dashboard.hiring.retention.run_clean_out"])
         self.assertEqual(self.hooks["after_install"], "recruitment_dashboard.hiring.setup.ensure_roles")
 
     def test_screen_lives_at_hiring_not_hr(self):
@@ -568,3 +570,23 @@ class AuditAndSignInTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CleanOutRules(unittest.TestCase):
+    """Checkpoint 8: the agreed periods and reasons (2026-12-03)."""
+
+    def test_periods(self):
+        self.assertEqual((rules.KEEP_REJECTED_MONTHS, rules.KEEP_TALENT_POOL_MONTHS, rules.LIST_UNDECIDED_MONTHS),
+                         (12, 24, 12))
+        self.assertIn("12 months", rules.KEEP_RULE_TEXT["rejected"])
+        self.assertIn("24 months", rules.KEEP_RULE_TEXT["talent"])
+
+    def test_reasons_are_a_fixed_list(self):
+        self.assertEqual(rules.DELETE_REASONS, {"asked": "Applicant asked", "other": "Other"})
+
+    def test_joined_and_rejected_are_never_undecided(self):
+        self.assertNotIn("Joined", rules.ACTIVE_STAGES)
+        self.assertNotIn("Rejected", rules.ACTIVE_STAGES)
+
+    def test_audit_log_can_show_deletions(self):
+        self.assertEqual(rules.AUDIT_KINDS["deleted"], ("Application deleted",))
+        self.assertEqual(rules.AUDIT_KIND_LABELS["deleted"], "Deleted applications")

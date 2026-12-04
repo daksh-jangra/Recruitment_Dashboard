@@ -1750,6 +1750,109 @@
     }).catch(function () {
       document.getElementById("load-error").hidden = false;
     });
+    cleanOut();
+  }
+
+  // --- Settings: clearing out old applications (checkpoint 8) ------------------
+
+  function cleanOut() {
+    var $ = function (id) { return document.getElementById(id); };
+    function dateOnly(iso) { return iso ? when(iso, true).split(",")[0] : "-"; }
+    function refLink(ref) {
+      var a = cell("a", ref, "mono");
+      a.href = "/hiring/applications/" + encodeURIComponent(ref);
+      return a;
+    }
+    function table(rowsId, tableId, noneId, items, cells) {
+      var body = $(rowsId);
+      body.textContent = "";
+      items.forEach(function (item) {
+        var tr = document.createElement("tr");
+        cells(item).forEach(function (c) {
+          var td = document.createElement("td");
+          if (typeof c === "string") td.textContent = c; else td.appendChild(c);
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      $(tableId).hidden = !items.length;
+      $(noneId).hidden = items.length > 0;
+    }
+    function renderLog(log) {
+      table("log-rows", "log-table", "log-none", log, function (r) {
+        return [when(r.at, true), r.reference, r.why || "-", r.who];
+      });
+    }
+    function load() {
+      return call("get_clean_out").then(function (d) {
+        $("m-rejected").textContent = d.months.rejected;
+        $("m-talent").textContent = d.months.talent;
+        $("m-undecided").textContent = d.months.undecided;
+        $("due-count").textContent = d.due.length ? "(" + d.due.length + ")" : "";
+        table("due-rows", "due-table", "due-none", d.due, function (r) {
+          return [refLink(r.reference), text(r.job_title), dateOnly(r.rejected_at),
+                  r.talent_pool ? d.months.talent + " months (talent pool)" : d.months.rejected + " months"];
+        });
+        table("und-rows", "und-table", "und-none", d.undecided, function (r) {
+          return [refLink(r.reference), text(r.job_title), r.stage, dateOnly(r.since)];
+        });
+        var reason = $("del-reason");
+        if (!reason.options.length) {
+          reason.appendChild(new Option("Choose a reason", ""));
+          d.reasons.forEach(function (o) { reason.appendChild(new Option(o.label, o.key)); });
+        }
+        renderLog(d.log);
+      }).catch(function () { $("load-error").hidden = false; });
+    }
+
+    var found = null;
+    function reset() {
+      found = null;
+      $("del-box").hidden = true;
+      $("del-confirm").value = "";
+    }
+    $("del-ref").addEventListener("input", function () { reset(); $("del-error").textContent = ""; });
+    $("del-form").addEventListener("submit", function () {
+      var ref = $("del-ref").value.trim().toUpperCase();
+      $("del-ref").value = ref;
+      $("del-error").textContent = "";
+      $("del-done").textContent = "";
+      reset();
+      if (!/^SQF-\d{6}-[A-Z0-9]{6}$/.test(ref)) { $("del-error").textContent = "Type a reference number like SQF-261203-AB12CD."; return; }
+      if (!$("del-reason").value) { $("del-error").textContent = "Choose a reason."; return; }
+      call("check_deletion", { reference: ref }).then(function (r) {
+        found = r;
+        $("del-what").textContent = r.reference + " · " + text(r.job_title) + " · " + r.stage + " · applied " + dateOnly(r.applied_at);
+        $("del-problem").textContent = r.problem || "";
+        $("del-problem").hidden = r.can_delete;
+        $("del-go").hidden = !r.can_delete;
+        $("del-box").hidden = false;
+        if (r.can_delete) $("del-confirm").focus();
+      }).catch(function (err) {
+        $("del-error").textContent = err.status === 404 ? "No application has this reference number." :
+          (err.userMessage || "The application could not be found. Please try again.");
+      });
+    });
+    $("del-yes").addEventListener("click", function () {
+      if (!found) return;
+      var btn = this;
+      $("del-error").textContent = "";
+      if ($("del-confirm").value.trim().toUpperCase() !== found.reference) {
+        $("del-error").textContent = "The reference numbers do not match.";
+        return;
+      }
+      btn.disabled = true;
+      call("delete_on_request", { reference: found.reference, confirm: found.reference, reason: $("del-reason").value }, "POST").then(function (r) {
+        $("del-done").textContent = r.reference + " was deleted.";
+        $("del-ref").value = "";
+        $("del-reason").value = "";
+        reset();
+        return load();
+      }).catch(function (err) {
+        $("del-error").textContent = err.userMessage || "The application could not be deleted. Please try again.";
+      }).then(function () { btn.disabled = false; });
+    });
+    load();
   }
 
   var screens = { home: home, applications: applications, applicant: applicant, documents: viewerScreen,

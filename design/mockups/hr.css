@@ -427,3 +427,12 @@ a.doc { text-decoration: none; color: inherit; }
 a.doc:hover { border-color: var(--border-strong); }
 .viewer-info dd.fp, .viewer-info .mono { white-space: normal; word-break: break-all; }
 .viewer-info dd.fp { font-size: 12px; }
+
+/* Settings: clearing out old applications (checkpoint 8) */
+#clean-out p { margin: 0 0 10px; }
+#clean-out h3.sub { margin: 20px 0 8px; }
+.del-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.del-form .field { margin: 0; min-width: 200px; }
+.del-form .field-btn { min-width: 0; }
+#del-box { margin-top: 10px; }
+#del-box p { margin: 0 0 8px; }

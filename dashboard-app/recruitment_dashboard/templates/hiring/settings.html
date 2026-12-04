@@ -22,3 +22,67 @@
       </div>
       <p class="small muted" style="margin:8px 0 0">Adding people and changing roles is done by the system administrator for now.</p>
     </section>
+
+    {#- Checkpoint 8: clearing out old applications. Filled by hiring.js from
+        get_clean_out; deleting goes through check_deletion and delete_on_request. -#}
+    <section class="card" aria-labelledby="h-clean" id="clean-out">
+      <div class="card-head"><h2 id="h-clean">Clearing out old applications</h2></div>
+      <p>Every night, rejected applications are deleted <strong><span id="m-rejected">12</span> months</strong> after the rejection, or <strong><span id="m-talent">24</span> months</strong> if the applicant agreed to the talent pool. Applications of people who joined are never deleted. Deleting removes the application, its files, notes and interviews for good: there is no recycle bin, and the applicant is not emailed. The history keeps the reference number only.</p>
+
+      <h3 class="sub">Due for deletion tonight <span class="muted small" id="due-count"></span></h3>
+      <div class="table-wrap" id="due-table" hidden>
+        <table>
+          <thead><tr><th scope="col">Reference</th><th scope="col">Job role</th><th scope="col">Rejected on</th><th scope="col">Rule</th></tr></thead>
+          <tbody id="due-rows"></tbody>
+        </table>
+      </div>
+      <p class="small muted" id="due-none" hidden>Nothing is due.</p>
+
+      <h3 class="sub">Undecided for over <span id="m-undecided">12</span> months</h3>
+      <p class="small muted">These are never deleted automatically. Move them to a stage, or delete one below if the applicant asks.</p>
+      <div class="table-wrap" id="und-table" hidden>
+        <table>
+          <thead><tr><th scope="col">Reference</th><th scope="col">Job role</th><th scope="col">Stage</th><th scope="col">Since</th></tr></thead>
+          <tbody id="und-rows"></tbody>
+        </table>
+      </div>
+      <p class="small muted" id="und-none" hidden>None.</p>
+
+      <h3 class="sub">Delete an application on request</h3>
+      <form id="del-form" class="del-form" novalidate onsubmit="return false">
+        <div class="field">
+          <label for="del-ref">Reference number</label>
+          <input id="del-ref" type="text" maxlength="17" placeholder="SQF-000000-XXXXXX" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="del-reason">Reason</label>
+          <select id="del-reason"></select>
+        </div>
+        <div class="field field-btn"><button type="submit" class="btn" id="del-check">Find application</button></div>
+      </form>
+      <p class="small" id="del-error" style="color:var(--accent-text)" role="alert"></p>
+      <div class="notice danger" id="del-box" hidden>
+        <div>
+          <p><strong id="del-what"></strong></p>
+          <p class="small" id="del-problem" hidden></p>
+          <div id="del-go">
+            <p class="small">This cannot be undone. Type the reference number again to confirm.</p>
+            <div class="del-form">
+              <div class="field"><label for="del-confirm">Reference number again</label>
+                <input id="del-confirm" type="text" maxlength="17" autocomplete="off" spellcheck="false"></div>
+              <div class="field field-btn"><button type="button" class="btn btn-danger" id="del-yes">Delete permanently</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="small" id="del-done" role="status"></p>
+
+      <h3 class="sub">Deleted applications</h3>
+      <div class="table-wrap" id="log-table" hidden>
+        <table>
+          <thead><tr><th scope="col">When</th><th scope="col">Reference</th><th scope="col">Why</th><th scope="col">By</th></tr></thead>
+          <tbody id="log-rows"></tbody>
+        </table>
+      </div>
+      <p class="small muted" id="log-none" hidden>No applications have been deleted yet.</p>
+    </section>
