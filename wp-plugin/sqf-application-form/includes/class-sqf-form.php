@@ -92,15 +92,31 @@ final class SQF_Form {
 	// Request handling
 	// ------------------------------------------------------------------------
 
+	/**
+	 * Headers for pages that show the form (hardening review 2026-12-07):
+	 * no other website may show the form inside its own page (clickjacking),
+	 * and browsers must not guess file types.
+	 */
+	public static function protective_headers() {
+		if ( headers_sent() ) {
+			return;
+		}
+		header( 'X-Frame-Options: SAMEORIGIN' );
+		header( "Content-Security-Policy: frame-ancestors 'self'" );
+		header( 'X-Content-Type-Options: nosniff' );
+	}
+
 	public static function handle_request() {
 		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : 'GET';
 		if ( 'POST' !== $method || ! isset( $_GET['sqf_submit'] ) || ! self::page_has_form() ) { // phpcs:ignore WordPress.Security.NonceVerification
 			if ( self::page_has_form() ) {
 				nocache_headers(); // Each visitor needs their own form token.
+				self::protective_headers();
 			}
 			return;
 		}
 		nocache_headers();
+		self::protective_headers();
 		self::$state['submitted'] = true;
 
 		// PHP discards the whole body when it exceeds post_max_size.

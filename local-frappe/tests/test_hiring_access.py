@@ -9,7 +9,8 @@ server and not the screen:
   - the Home data method is refused to roles without Home, and its counts
     match the database, with no personal details in the reply;
   - signed-out visitors are sent to the sign-in page;
-  - the Administrator account still reaches Desk.
+  - the Administrator account still reaches Desk, and is the only enabled
+    back-office (System User) account.
 
 Every test states the REQUIRED behaviour; a FAIL is a defect to fix.
 Fake data only.
@@ -183,9 +184,14 @@ users = {}
 for email in P['emails']:
     u = frappe.db.get_value('User', email, ['user_type', 'enabled'], as_dict=True)
     users[email] = {'user': u, 'roles': sorted(frappe.get_roles(email))}
-result = {'roles': roles, 'perms': perms, 'users': users,
+desk = frappe.get_all('User', filters={'user_type': 'System User', 'enabled': 1,
+                                      'name': ['not in', ['Administrator', 'Guest']]}, pluck='name')
+result = {'roles': roles, 'perms': perms, 'users': users, 'desk': desk,
           'no_stage': frappe.db.count('Job Applicant', {'hr_stage': ['in', ['', None]]})}
 """, emails=list(ACCOUNTS.values()) + [NO_ROLE])
+    # Hardening review 2026-12-07: only Administrator may reach the back office.
+    record("no enabled back-office (System User) account other than Administrator",
+           data["desk"] == [], f"{len(data['desk'])} found")
     for name, role in data["roles"].items():
         record(f"role {name} exists with no Desk access and home page /hiring",
                bool(role) and role["desk_access"] == 0 and role["home_page"] == "hiring" and not role["disabled"],

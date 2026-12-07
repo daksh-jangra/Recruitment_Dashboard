@@ -8,18 +8,19 @@ and fake data only.** Nothing here touches any server.
 
 | Part | Version | Where pinned |
 |---|---|---|
-| Frappe framework | v15.128.0 | `compose.yaml` (official `frappe/base` and `frappe/build` images by digest) |
-| ERPNext | v15.127.0 | `apps.json` |
-| HRMS | v15.64.10 | `apps.json` |
+| Frappe framework | v15.130.0 | `compose.yaml` (official `frappe/base` and `frappe/build` images by digest) |
+| ERPNext | v15.128.0 | `apps.json` |
+| HRMS | v15.64.11 | `apps.json` |
 | Build method | official [frappe_docker](https://github.com/frappe/frappe_docker) v4.3.1, commit `4f015457e258` | `build.sh` (checked after download) |
 | Python / Node / Debian | 3.11 / 22 / bookworm | inside the official v15 images |
 | MariaDB | 11.8.10 (official frappe_docker default, `innodb-snapshot-isolation=OFF`) | `compose.yaml` by digest |
 | Redis | 8.6.8-alpine | `compose.yaml` by digest |
 
-Why this set: ERPNext v15.127.0 is the newest v15 release, and the official
-`frappe/erpnext:v15.127.0` image was built with Frappe v15.128.0. Frappe
-v15.129.0 (released 2026-12-01) had no official image yet. HRMS v15.64.10 is
-the newest v15 HRMS and supports any Frappe/ERPNext 15.x.
+Why this set (updated 2026-12-07, hardening review): the newest v15 release of
+each. Frappe v15.130.0 (2026-12-04) is newer than the official
+`frappe/erpnext:v15.128.0` image, so there is no official image with exactly
+this pair; patch releases within v15 are made to work together, and every test
+suite was run on it. HRMS v15.64.11 supports any Frappe/ERPNext 15.x.
 
 To change a version, update `compose.yaml`, `apps.json`, the version checks in
 `verify.sh` and this table together, then rebuild.
