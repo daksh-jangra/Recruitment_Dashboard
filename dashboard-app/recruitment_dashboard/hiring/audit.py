@@ -134,6 +134,11 @@ def record_lockout(response=None, request=None):
         return
     if response.status_code < 400 or LOCKED_TEXT not in response.get_data(as_text=True):
         return
+    # Frappe throws SecurityException, which has no HTTP code, so the reply is
+    # a 500 "server error" and the sign-in page says "Something went wrong".
+    # 429 is the right code, and the page then says "Too many requests"
+    # (review 2026-12-07).
+    response.status_code = 429
     user = (request.form.get("usr") or "").strip()
     tmp_id = request.form.get("tmp_id")
     if not user and tmp_id:

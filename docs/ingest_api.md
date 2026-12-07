@@ -32,9 +32,17 @@ the form (`source: "drawn"`) and a file name for every uploaded file.
 | `doc_cv` | exactly 1 | PDF |
 | `doc_photo` | exactly 1 | JPEG, PNG |
 | `signature` | exactly 1 | JPEG, PNG |
-| `doc_marksheet`, `doc_degree`, `doc_bedctet`, `doc_experience` | 0–2 each | PDF, JPEG, PNG |
+| `proof_class_x`, `proof_class_xii`, `proof_graduation`, `proof_post_graduation`, `proof_bed`, `proof_ctet` | 1 for each of these qualifications the applicant filled in | PDF, JPEG, PNG |
+| `proof_additional_1` to `proof_additional_5` | 1 for each additional qualification | PDF, JPEG, PNG |
+| `proof_experience_1` to `proof_experience_10` | 1 for each job | PDF, JPEG, PNG |
 
-Limits: 5,000,000 bytes per file, 20,000,000 bytes for all files, 10 files.
+Each qualification and job row must come with exactly its own proof, and no
+others (since form `form-spec-2026-12-03`). The older slots `doc_marksheet`,
+`doc_degree`, `doc_bedctet` and `doc_experience` (0 to 2 each) are accepted
+only from the earlier form `form-spec-2026-12-01`, so nothing already saved
+is lost.
+
+Limits: 5,000,000 bytes per file, 40,000,000 bytes for all files, 25 files.
 The same limits are in the plugin; `dashboard-app/tests/test_plugin_contract.py`
 fails if the two sides drift apart.
 
@@ -98,7 +106,7 @@ delivery** in wp-admin.
 | --- | --- | --- |
 | `RECRUITMENT_INGEST_HMAC_SECRET` | Required | Shared secret, at least 32 bytes. |
 | `RECRUITMENT_INGEST_USER` | Required | Service user that creates the records. |
-| `RECRUITMENT_MAX_REQUEST_BYTES` | `26214400` | Largest request body (25 MiB). |
+| `RECRUITMENT_MAX_REQUEST_BYTES` | `47185920` | Largest request body (45 MiB). |
 | `RECRUITMENT_INGEST_RATE_LIMIT` | `10` | Requests per applicant IP per window. |
 | `RECRUITMENT_INGEST_RATE_WINDOW` | `60` | Window in seconds. |
 

@@ -195,6 +195,14 @@ def _event(name, event, detail=None, user=None):
                     "user": user or frappe.session.user}).insert(ignore_permissions=True)
 
 
+def _not_started(values):
+    """Refuse a start time that has already passed (review 2026-12-07: an
+    interview booked for earlier today emailed an invitation for a time gone)."""
+    start = get_datetime(f"{values['scheduled_on']} {values['from_time']}")
+    if start <= now_datetime():
+        frappe.throw("The start time has already passed. Choose a later time.", frappe.ValidationError)
+
+
 # --- schedule, change, cancel, decide ---------------------------------------------
 
 def schedule(name, data):
@@ -204,6 +212,7 @@ def schedule(name, data):
     if stage not in rules.SCHEDULABLE_STAGES:
         frappe.throw("Interviews can be scheduled for shortlisted candidates only.", frappe.ValidationError)
     values = _clean(data, applicant)
+    _not_started(values)
     if frappe.db.exists(DOCTYPE, {"job_applicant": name, "interview_round": values["interview_round"],
                                   "docstatus": ["<", 2], "hr_cancelled": 0, "status": ["!=", "Rejected"]}):
         frappe.throw("This candidate already has this round. Change that interview instead.", frappe.ValidationError)
@@ -244,6 +253,8 @@ def change(doc, data):
     before = set(panel(doc))
     moved = (str(getdate(doc.scheduled_on)) != values["scheduled_on"] or _hm(doc.from_time) != values["from_time"][:5]
              or _hm(doc.to_time) != values["to_time"][:5])
+    if moved:
+        _not_started(values)
     doc.update({k: values[k] for k in ("hr_mode", "hr_place", "hr_remind_day", "hr_remind_hour")})
     doc.hr_sequence = cint(doc.hr_sequence) + 1
     if moved:

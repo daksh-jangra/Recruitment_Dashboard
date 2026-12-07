@@ -221,7 +221,7 @@ result = {'name': name, 'ref': doc.reference_number, 'files': files, 'email': do
            and stored["months"] == 60 and stored["fresher"] == 0
            and stored["ctc"][:2] == [0.0, 6.5] and not stored["ctc"][2] and stored["consent"] == 1
            and stored["job"] == JOB and stored["category"] == "academic"
-           and stored["form_version"] == rec["form_version"] and stored["decl"] == ["decl-2026-12-v1-DRAFT", 1],
+           and stored["form_version"] == rec["form_version"] and stored["decl"] == ["decl-2026-12-v1", 1],
            json.dumps({k: stored[k] for k in ("addr", "exp", "ctc")}))
     record("form submission time is kept (converted to IST) and the receipt time is separate",
            stored["submitted_at"].startswith(ist.strftime("%Y-%m-%d %H:%M:%S")) and stored["received_at"] != "None",

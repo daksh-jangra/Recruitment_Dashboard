@@ -1,218 +1,282 @@
-# HR application-review system design
+# HR application-review system: design (as built)
 
-**Status: Draft — awaiting user review and approval. No implementation is
-authorized until this document is approved.**
+**Status: describes what was built in phases 1 to 3 and the follow-up work
+(PRs #1 to #21) plus the phase 4 checkpoint 1 fixes. Dashboard app 0.3.15,
+form plugin 0.5.4. Updated 2026-12-07.** Production is still NO-GO; see `docs/go_no_go.md`.
 
-## Goals and boundaries
+The detailed reports are the source for each part: `docs/application_form.md`
+and `docs/ingest_api.md` (form and delivery), `docs/phase3_checkpoint1_plan.md`
+to `docs/phase3_checkpoint8_report.md` (HR screen), and the follow-up reports
+(`boss_form_changes_report.md`, `review_fixes_report.md`,
+`small_fixes_report.md`, `talent_pool_and_tidy_report.md`,
+`standard_cv_report.md`).
 
-- Build and test locally first; deploy to the separate server only after the
-  local flow and production gates pass.
-- Run the local development stack through Docker Compose. Keep configuration
-  in environment variables, avoid absolute host-specific paths, and keep local
-  secrets in a gitignored `.env` file.
-- Use Frappe HR/ERPNext/HRMS as the primary dashboard if the feasibility and
-  security checks below pass. Evaluate FastAPI only if a documented backend-fit
-  failure meets the switch criteria in `docs/go_no_go.md`.
-- The existing WordPress Careers page remains the applicant-facing entry
-  point. The WordPress sender submits data and documents server-to-server; HR
-  reviews applications in the dashboard.
-- Use fake data only during development and testing. Aadhaar is omitted
-  entirely.
-
-## Proposed local topology
+## Parts of the system
 
 ```text
-Applicant browser
+Applicant's browser
        |
        v
-WordPress + existing form plugin + local sender plugin
-       |
-       | private Compose network; HMAC-authenticated request
+WordPress (seqfast.com) + our plugin "sqf-application-form" (wp-plugin/)
+       |  saves each application in a private outbox, then sends it
+       |  HTTPS only in production; HMAC-signed; retried on failure
        v
-Frappe API / custom Frappe app
-       |             |
-       v             v
-MariaDB           Redis + workers
-       |
+Frappe v15 + HRMS + our app "recruitment_dashboard" (dashboard-app/)
+       |-- our own HR screen at /hiring (HR staff never use Frappe's Desk)
+       |-- MariaDB, Redis, background workers and scheduler
+       |-- ClamAV virus scanner
+       |-- private document storage and application record PDFs
        v
-Private document storage and versioned record PDFs
+Email (applicant emails, sign-in codes, interview invitations)
 ```
 
-Compose services, their health checks, ports, and the supported Frappe Docker
-deployment pattern must be selected for the pinned Frappe release before any
-Compose files are written. Do not assume that a development image or
-configuration works for production. Local-only ports should be bound to
-loopback; MariaDB, Redis, and internal application ports must not be published
-to the host or the internet. Use named volumes for persistent container data,
-not absolute paths tied to one developer's machine.
-
-The local WordPress container must include the same form plugin used by the
-Careers page, or a clearly identified local substitute. Its sender and the
-Frappe API must share a private Compose network. Production integration will
-use HTTPS to the confirmed dashboard domain.
+Pinned versions: Frappe v15.128.0, ERPNext v15.127.0, HRMS v15.64.10 (see
+`local-frappe/README.md`). Locally everything runs in Docker Compose:
+`local-wp/` (WordPress 6.8.5, PHP 8.0, 127.0.0.1:8080) and `local-frappe/`
+(site `hr.localhost`, 127.0.0.1:8090, fake mailbox Mailpit at 127.0.0.1:8025).
+Only loopback ports are published; the database, Redis and internal ports are
+not.
 
 ## Configuration and secrets
 
-- Compose configuration is supplied through environment variables. `.env`
-  contains local-only values and secrets and is gitignored; test values must be
-  fake. Never commit `.env` or put secrets in source code.
-- `TODO(verify):` Compose reads `.env` for interpolation, but this does not
-  prove Frappe itself reads arbitrary environment variables. Verify the
-  release-supported way to pass each required setting before implementation.
-  Do not invent a Frappe configuration API.
-- The requirement that secrets never be stored in a database must be checked
-  against Frappe's actual handling of site credentials, API credentials, and
-  encryption keys for the selected version. If the requirement cannot be met
-  without unsupported changes, stop and present the conflict for a decision;
-  do not silently store secrets in applicant records or claim `.env` alone
-  solves it.
-- WordPress production secrets must use the approved `wp-config.php`
-  constants. Local secrets remain in `.env`; no secrets are copied between
-  development and production.
+- Local secrets are in gitignored `.env` files; test values are fake.
+- WordPress reads its settings from `wp-config.php` constants:
+  `SQF_DASHBOARD_INGEST_URL`, `SQF_INGEST_HMAC_SECRET`, `SQF_OUTBOX_DIR`,
+  `SQF_DELIVERY_ALERT_EMAIL` and, behind a proxy, `SQF_TRUSTED_PROXIES`.
+  `SQF_INGEST_ALLOW_HTTP` is for local Docker only and must never be set in
+  staging or production.
+- The dashboard reads its settings from environment variables, not the
+  database: `RECRUITMENT_INGEST_HMAC_SECRET`, `RECRUITMENT_INGEST_USER`,
+  `RECRUITMENT_CLAMAV_ADDRESS`, `RECRUITMENT_MAX_REQUEST_BYTES` (default
+  45 MiB) and `HIRING_CONTACT_EMAIL` (the HR address shown in applicant
+  emails; fake `hr@example.test` for now). A test checks the HMAC secret is
+  not in the database or `site_config.json`.
+- Frappe's own site credentials (database password, encryption key) stay in
+  `site_config.json`, as Frappe requires.
+- No applicant personal details in logs or emails (tested).
 
-## Applicant record
+## The application form (WordPress)
 
-The Frappe app will extend the Job Applicant record, subject to confirming
-compatibility with the selected HRMS release. The record includes:
+- Shortcode `[sqf_application_form]`. Applications are matched to jobs by job
+  **ID** (for example `head-coach-archery`), never by title. `?job=<id>`
+  preselects a post. The plugin's job list and the dashboard's
+  (`local-frappe/seed/positions.json`) must stay identical; the plugin tests
+  check this.
+- Job titles use a normal " - ". The form switches off WordPress's dash and
+  quote "prettifying" inside the form only.
+- Fields: personal details, Class X, Class XII, Graduation, Post Graduation,
+  B.Ed., CTET, up to 5 additional qualifications, up to 10 jobs (2 shown, the
+  rest under "Add more jobs"), salary, notice period, declaration with typed
+  name and signature (drawn or uploaded), and a talent-pool tick box ("keep on
+  file for 24 months"). No Aadhaar anywhere.
+- Uploads: CV, photo, signature, and a proof under each qualification and each
+  job. Each file up to 5 MB, up to 25 files, 40 MB in total. The web server
+  therefore needs `post_max_size` about 45M and `max_file_uploads` at least 25.
+- Limits: 5 accepted applications per IP address per hour, and 20 tries per
+  hour (IPv6 counted per network).
+- Each accepted application is saved in a private outbox outside the web root
+  (format `sqf-outbox-v1`) and then sent to the dashboard. Failed sends are
+  retried with growing delays (up to 15 tries, about 45 hours). Refused ones
+  stay for a manual resend under Tools > Application delivery and are deleted
+  30 days after failing. `SQF_DELIVERY_ALERT_EMAIL` is emailed when a delivery
+  fails.
 
-- Candidate name, date of birth, father's/husband's name, mobile, email, and
-  address.
-- Qualifications child rows for Class X, Class XII, Graduation, Post
-  Graduation, B.Ed., CTET, and additional qualifications. Each row has
-  qualification, board/institute/university, passing year, percentage/grade,
-  and subjects.
-- Experience child rows with designation, organization, post held, from, to,
-  and total experience.
-- Declaration text/version, accepted flag, typed candidate name, signature
-  image, submitted timestamp, and submitted IP.
-- Unique submission UUID, generated reference number, and source Job Opening
-  link.
-- No Aadhaar field, value, upload, or test fixture.
+## Delivery to the dashboard (ingest)
 
-The exact field names, types, validation limits, child-table definitions,
-fixtures, and patches are implementation details for the approved data-model
-step.
+Described in full in `docs/ingest_api.md`. In short:
 
-## Submission and ingest
+- One signed request per application: HMAC-SHA256 over the timestamp and the
+  exact request body; older than 5 minutes is refused.
+- A repeated application (same submission ID) returns the existing reference
+  and is not stored twice.
+- Only known fields are accepted. Every file is checked by its real content
+  (PDF, JPEG, PNG only), PDFs with scripts or encryption are refused, and
+  each file must match its size and SHA-256 fingerprint.
+- Same person, same post: kept once; the applicant is emailed their earlier
+  reference. Re-applying is allowed after a rejection 6 or more months ago.
 
-The WordPress sender validates the form, stores retryable submissions and files
-in a non-public outbox, then sends a multipart request to the Frappe ingest
-endpoint over the private local Compose network. The production sender targets
-the confirmed HTTPS dashboard domain.
+## The HR screen (/hiring)
 
-The API will:
+Our own simple screen on top of Frappe. Frappe's Desk is only for the
+Administrator; every HR role is refused there on the server.
 
-- Authenticate a dedicated, least-privilege API user and verify an HMAC-SHA256
-  signature over the timestamp and exact request body; reject signatures older
-  than five minutes using a constant-time comparison.
-- Enforce idempotency using the submission UUID and return the existing
-  application identity for a duplicate.
-- Allowlist fields, file types, status values, and formats; reject unknown
-  fields and invalid lengths or ranges.
-- Enforce a 5 MB maximum per file, validate actual MIME/content, generate
-  random storage names, and keep documents private.
-- Apply per-IP rate limits and avoid applicant PII in application, web-server,
-  and integration logs.
+### Roles
 
-`TODO(verify):` The HMAC input for multipart requests must be specified against
-the exact raw bytes received, including multipart boundaries, before coding.
-Choose a stable sender serialization and confirm how the selected Frappe
-request stack exposes the raw body; do not sign a re-encoded parsed form.
-`TODO(verify):` Identify the actual WordPress form plugin and verify its
-supported submit/hook API before writing an adapter. No plugin API is assumed.
+| | HR Admin (HR) | HR Manager (Boss, admin manager) | Interviewer | Auditor |
+|---|---|---|---|---|
+| Menu | Home, Applications, Interviews, Audit log, Settings | Home, Applications, Interviews, Audit log | Interviews | Home, Applications, Audit log |
+| Personal details | After Reveal | After Reveal | No | No |
+| Salary | Yes | Yes | No | No |
+| Stage buttons | Yes | Yes | No | No |
+| Undo a rejection | Yes | No | No | No |
+| Schedule interviews, decide after them | Yes | Yes | No | No |
+| Sit on a panel, give feedback | Yes | Yes | Own candidates, 30 days | No |
+| Open documents | Yes | Yes | Own candidates: CV, certificates | List only |
+| New application record version | Yes | No | No | No |
+| Delete an application on request | Yes | No | No | No |
+| Settings (HR team, deletion log) | Yes | No | No | No |
 
-## Review, privacy, and documents
+### Screens
 
-- Roles: HR Admin, HR Manager, HR Reviewer, Interviewer, and Auditor. Only HR
-  Admin and HR Manager may see sensitive fields. Interviewers receive limited
-  fields; Auditor is read-only.
-- Protect date of birth and mobile; omit Aadhaar. Exclude sensitive fields from
-  list views, reports, exports, emails, and logs. A Reveal action, if needed,
-  must record user, time, applicant, and IP.
-- Store applicant documents privately and serve them only to authorized,
-  authenticated users. Scan asynchronously with ClamAV, quarantine failures,
-  strip image EXIF, and log document views/downloads without exposing PII in
-  logs.
-- Generate an A4 application-record PDF after successful ingest. Include
-  qualifications, experience, declaration, typed name, signature, timestamp,
-  reference number, and masked sensitive values. Store it privately with a
-  SHA-256 hash and template version. Regeneration creates a new version and
-  preserves the original.
-- `TODO(verify):` Confirm version-specific Frappe behavior for field
-  permissions, private-file authorization, document generation, attachment
-  handling, status-change history, and secret storage before relying on it.
+- **Home**: counts per stage and quick links to the person's saved filters.
+- **Applications**: stage tabs with counts, search, filters (post, teaching
+  qualifications, experience, date applied, talent pool), sorting, 25 per
+  page, up to 20 personal saved filters.
+- **Applicant page**: candidate, personal details behind **Reveal** (each
+  reveal recorded; 20 per person per 10 minutes), qualifications, experience,
+  salary, documents, declaration, notes, history, "Also applied for", stage
+  buttons, **Standard CV** button and **Previous / Next** through the list.
+- **Standard CV** (`/hiring/applications/<reference>/cv`): one printable page
+  with experience, education, CTET, B.Ed. and salary (no salary for the
+  Auditor).
+- **Document viewer**: files shown in the browser, never as web pages; every
+  view and download recorded.
+- **Interviews**: Upcoming, Waiting for feedback, Waiting for decision, Past.
+- **Audit log** and **Settings** (HR team list, deletion log, clearing out old
+  applications).
 
-## Workflow and notifications
+### Stages
 
-The target statuses are received, under review, shortlisted, interview
-scheduled, interviewed, offered, accepted, rejected, and withdrawn. A Frappe
-Workflow will enforce role-appropriate transitions and require a rejection
-reason. Interview scheduling includes interview round/type, date/time,
-interviewer, reminders, and an invitation with an `.ics` attachment.
+New, Under review, Shortlisted, Interview, Selected, Offer sent, Joined,
+Rejected, On hold.
 
-Email templates may confirm receipt, shortlist, interview, rejection, and offer
-using only the reference number and other non-sensitive information. Do not
-include applicant details or documents in email. Add saved filters for posting,
-status, CTET, B.Ed., experience range, and date. Prevent duplicates for the
-same email and posting, while preserving the explicit submission UUID
-idempotency behavior.
+- Opening a New application moves it to Under review automatically.
+- Buttons: Under review > Shortlisted; Selected > Offer sent > Joined.
+  Interview is reached only by scheduling the first interview; Selected by
+  the decision after an interview.
+- Reject and On hold are available from every open stage. Reject needs a
+  reason ("Other" needs details); the reason is never sent to the applicant.
+- "Back" returns an On hold applicant to the earlier stage. HR Admin can undo
+  a rejection, with a reason.
+- Two people pressing at once: exactly one move happens.
+- HRMS's own status is kept in step (Open, Hold, Rejected, Accepted).
 
-`TODO(verify):` Confirm the selected HRMS release's recruitment doctypes and
-workflow capabilities; do not assume that Job Applicant supports every
-requested field or transition without a tested prototype.
+### Interviews
 
-## Reliability, retention, and audit
+Round, type, date and time (a start time that has already passed is
+refused), panel, place. Each panel member gets one email
+with a calendar file; reminders 1 day and 1 hour before (one reminder if
+under an hour away). Feedback: 1 to 5 per skill, recommend or not, comments,
+once. Panel members see each other's feedback on their own interviews; HR Admin
+and HR Manager on a panel get a "Give feedback" button like the Interviewer. After
+the interview: Select, Next round or Reject.
 
-- The WordPress outbox retries transient failures with bounded exponential
-  backoff, caps attempts, and supports a wp-admin resend action. Prefer real
-  server cron; fallback next-page-load processing must be bounded and must not
-  lose or duplicate submissions.
-- On success, delete the local outbox copy and files, then send the applicant a
-  confirmation containing only the reference number.
-- Configure daily encrypted database and private-file backups to a verified
-  off-server destination, retain backups for 30 days, alert on failures, and
-  test restoration to staging.
-- Purge rejected applications after 12 months unless an explicit talent-pool
-  consent applies. Purge application data after employee creation according to
-  the approved policy. Log purge actions without PII and provide a per-applicant
-  deletion-request procedure.
-- Keep status-change, document-access, and sensitive-field reveal events
-  auditable. `TODO(verify):` confirm whether selected-version Frappe history
-  captures required status changes; otherwise design explicit audit records.
+### Documents and the application record
+
+- Every upload is scanned by ClamAV. A file that fails is held and cannot be
+  opened. Hidden photo details (camera, location) are removed from JPEG and
+  PNG files; PDFs are kept exactly as uploaded.
+- Files are stored privately with random names (for example
+  `SQF-261202-DT0001-cv.pdf`); the applicant's own file name is never used.
+- An A4 **application record PDF** (template `record-v1`) is created after the
+  scan, with personal details masked and a SHA-256 fingerprint checked every
+  time it is opened. HR Admin can create a new version (v2, v3 ...); earlier
+  versions are never changed.
+
+### Applicant emails
+
+Sent by the dashboard as "Sequoia HR", with "please do not reply" and the HR
+contact address. Only the post, the reference number and what happens next;
+never personal details or the rejection reason.
+
+| Email | When |
+|---|---|
+| Application received | When the application reaches the dashboard |
+| Shortlisted | HR presses Shortlist with the email box ticked |
+| Not selected | 2 hours after Reject with the box ticked; undoing the rejection stops it |
+| Offer | HR presses Offer sent with the box ticked |
+| Already applied | Someone applies again for the same post |
+
+### Sign-in and audit log
+
+- Password, then a 6-digit code by email, valid once for 5 minutes, for every
+  account including Administrator. "Sign in with an email link" is off.
+- Locked for 10 minutes after 5 wrong tries (reply code 429, "Too many
+  requests"). **Locally this lock-out is
+  switched off by hand** (`allow_consecutive_login_attempts = 0`); the app
+  turns it back on at every migrate.
+- Signed out after 8 hours. Sign-in records kept 2 years.
+- The audit log records sign-ins, failures, lock-outs, stage moves, reveals,
+  document views, notes, interviews, emails and deletions. Applicants appear
+  by reference number only. Nobody can change or delete an entry.
+
+### Clearing out old data (retention)
+
+| Application | Deleted |
+|---|---|
+| Rejected | 12 months after the rejection |
+| Rejected, agreed to the talent pool | 24 months after the rejection |
+| Joined | Never |
+| Still being decided | Never automatically; listed after 12 months |
+| Failed WordPress delivery | 30 days after failing (on WordPress) |
+
+Runs every night. HR Admin can delete an application when the applicant asks
+(type the reference twice, reason "Applicant asked" or "Other"). Nothing is
+left behind; the history keeps only the reference number.
+
+### Backups
+
+Our own backup feature was dropped (manager's decision, 2026-12-04). We rely
+on the hosting company's server backups. Before go-live the hosting company
+must confirm in writing how often, how long kept and where, and one restore
+must be tested. TODO(verify): hosting company and terms.
 
 ## Acceptance sequence
 
-1. Start the local Compose stack using fake configuration and fake data.
-2. Submit the local WordPress form and verify a single application is created.
-3. Retry the same submission and verify idempotency.
-4. Verify allowed and denied roles, private document access, and sensitive-field
-   redaction.
-5. Walk a fake applicant through every status and schedule an interview.
-6. Download the private PDF, verify its hash/template metadata, regenerate it,
-   and confirm the original remains unchanged.
-7. Simulate dashboard downtime, retry delivery, and verify no lost or duplicate
-   applications.
-8. Run the required security tests and the manual role/UAT checklist before
-   production planning.
+Run locally with fake data only, after `local-frappe` and `local-wp` are
+running and connected (`local-wp/connect-dashboard.sh`). Steps 1 to 10 are
+covered by the automated tests named; steps 11 and 12 are checked by hand on
+the screen.
 
-## Production boundary and open decisions
+1. **Stacks healthy.** `local-frappe/verify.sh` and `local-wp/verify.sh` pass.
+2. **Form works and is safe.** `sh wp-plugin/tests/run.sh` passes (includes
+   the job list matching the dashboard's).
+3. **One application, end to end.** `python3 e2e/test_wp_to_dashboard.py`:
+   submit on the form, it arrives once, files match, no applicant data in
+   either log.
+4. **Same application sent again** is not stored twice; **dashboard down**,
+   then back: delivered once, nothing lost. Covered by step 3's test and
+   `python3 local-frappe/tests/test_ingest_e2e.py`.
+5. **Roles.** `python3 local-frappe/tests/test_hiring_access.py`: each role
+   reaches only its own screens; Desk refused for HR roles.
+6. **Applications list, applicant page, Reveal, Standard CV, Previous /
+   Next.** `python3 local-frappe/tests/test_hiring_applications.py`.
+7. **Documents, virus scan, record PDF and new version.**
+   `python3 local-frappe/tests/test_hiring_documents.py`.
+8. **Every stage, interviews, feedback, decisions.**
+   `python3 local-frappe/tests/test_hiring_interviews.py`.
+9. **Applicant emails, duplicates, saved filters.**
+   `python3 local-frappe/tests/test_hiring_emails.py`.
+10. **Sign-in code, lock-out, audit log; clearing out old data.**
+    `python3 local-frappe/tests/test_hiring_signin_audit.py` (switch the
+    lock-out on first, then off again) and
+    `python3 local-frappe/tests/test_hiring_retention.py`. Also
+    `python3 -m unittest discover -s dashboard-app/tests` and
+    `php ops/test_wp_connectivity_test.php`.
+11. **By hand, one walk-through on the screen.** Apply on
+    http://127.0.0.1:8080 with fake data and a few proofs; sign in to
+    http://127.0.0.1:8090/hiring as HR Admin with the code from Mailpit; find
+    the application; Reveal; open a document and the record PDF; open the
+    Standard CV and Print; Shortlist (email ticked); schedule an interview;
+    give feedback as the Interviewer; Select; Offer sent; Joined. Check each
+    applicant email in Mailpit, and the audit log.
+12. **By hand, the other paths.** Reject one applicant (check the "Not
+    selected" email is held 2 hours), undo the rejection as HR Admin, put one
+    On hold and back, and delete one on request.
 
-Step 1's production install and go/no-go documents remain separate from the
-local Compose setup. Production deployment is not approved: server OS/RAM,
-domain, WordPress plugin/PHP version, Frappe release, and backup destination
-remain unknown. Do not start a production install or process real applicant
-data.
+Then the security review (phase 4 checkpoint 2) and the HR acceptance
+checklist (checkpoint 3) run before any production planning.
 
-Before implementation approval, confirm:
+## Open points for going live
 
-1. The Frappe/ERPNext/HRMS release combination and official local Docker
-   deployment method.
-2. Whether the all-environment-variable and no-secrets-in-database requirements
-   are supported by that release without unsupported modifications.
-3. The actual WordPress form plugin and its verified submit hook.
-4. The multipart HMAC byte format and per-context upload limits.
-5. The authorized signature-image format, declaration text/version, and
-   submitted-IP retention policy.
-6. The talent-pool consent behavior and retention rules for withdrawn,
-   accepted, and employee-created applications.
-7. The off-server backup destination and production ownership/operations plan.
+- Server (129, 170 or 171), its OS and RAM. TODO(verify)
+- Domain for the HR screen and its HTTPS certificate. TODO(verify)
+- Email provider, SPF/DKIM, and the HR contact address for applicant emails.
+  TODO(verify)
+- The alert address for failed deliveries. TODO(verify)
+- Hosting company backup terms and a tested restore. TODO(verify)
+- The live WordPress site confirmed clean or rebuilt before the form is
+  installed there.
+- Live PHP limits raised to `post_max_size` 45M and `max_file_uploads` 25 or
+  more (12M today).
+- Who maintains the system after handover.

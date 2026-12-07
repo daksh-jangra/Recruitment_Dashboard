@@ -194,7 +194,7 @@ def fake_submission(
         "total_experience_months": 60,
         "employment": {"expected_ctc_lpa": 6.5},
         "declaration": {
-            "version": "decl-2026-12-v1-DRAFT",
+            "version": "decl-2026-12-v1",
             "text": DECLARATION_TEXT,
             "accepted": True,
             "typed_name": name,

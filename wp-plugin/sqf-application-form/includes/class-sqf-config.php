@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
 final class SQF_Config {
 
 	const FORM_VERSION        = 'form-spec-2026-12-03';
-	const DECLARATION_VERSION = 'decl-2026-12-v1-DRAFT';
+	const DECLARATION_VERSION = 'decl-2026-12-v1';
 
 	const DECLARATION_TEXT = 'I declare that the information I have given in this application and the documents I have uploaded are true, complete, and correct to the best of my knowledge. I understand that if any information is found to be false or misleading, my application may be rejected or, if I am appointed, my appointment may be cancelled. I consent to Sequoia Fitness and Sports Technology using this information and these documents to assess my application.';
 

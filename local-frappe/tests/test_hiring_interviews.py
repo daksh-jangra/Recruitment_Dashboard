@@ -22,6 +22,8 @@ Uses two fake applicants it creates itself (SQF-<today>-IV0001/IV0002) and
 removes them afterwards. Fake data only.
 
 Needs: the stack running and local-frappe/setup-site.sh completed.
+Run it before 23:00 India time: it books interviews for later today
+(23:00 to 23:40), because a start time that has already passed is refused.
 Usage (from the project root):  python3 local-frappe/tests/test_hiring_interviews.py
 Exit code 0 = every test passed.
 """
@@ -169,7 +171,7 @@ def unfold(ics):
 # --- helpers -----------------------------------------------------------------------------
 
 def form(ref=None, **over):
-    f = {"round": "Demo class", "mode": "In person", "date": TODAY, "start": "10:00", "end": "10:45",
+    f = {"round": "Demo class", "mode": "In person", "date": TODAY, "start": "23:00", "end": "23:10",
          "interviewers": json.dumps([USERS[INTERVIEWER], USERS[ADMIN]]), "place": "Academic block, Room 12",
          "remind_day": "1", "remind_hour": "1", "send_invite": "1"}
     if ref:
@@ -312,7 +314,8 @@ def test_schedule(b, refs, ctx):
     bad = {
         "date in the past": form(a, date=yesterday),
         "no date": form(a, date=""),
-        "end before start": form(a, start="11:00", end="10:30"),
+        "end before start": form(a, start="23:30", end="23:20"),
+        "start time already passed today": form(a, start="00:00", end="00:30"),
         "bad time": form(a, start="25:00"),
         "round not offered for this job (Technical)": form(a, round="Technical"),
         "unknown round": form(a, round="Karaoke"),
@@ -353,7 +356,7 @@ result = {'status': d.status, 'docstatus': d.docstatus, 'round': d.interview_rou
     record("type, place, panel and reminders saved", iv["mode"] == "In person" and iv["place"] == "Academic block, Room 12"
            and sorted(iv["panel"]) == sorted([USERS[INTERVIEWER], USERS[ADMIN]]) and iv["day"] == 1 and iv["hour"] == 1, iv)
     record("linked to the applicant's job opening", iv["opening"] == iv["applicant_opening"], iv)
-    s, _m = post(b[ADMIN], "schedule_interview", form(a, start="12:00", end="12:30"))
+    s, _m = post(b[ADMIN], "schedule_interview", form(a, start="23:15", end="23:20"))
     record("same round twice is refused", s == 417, s)
     ev = events(a, "Interview scheduled")
     record("scheduling recorded in the history", len(ev) == 1 and ev[0]["user"] == USERS[MANAGER], ev)
@@ -375,7 +378,7 @@ result = {'status': d.status, 'docstatus': d.docstatus, 'round': d.interview_rou
     ics = unfold(msgs[0]["ics"]) if msgs else ""
     record("calendar file is a valid request (METHOD:REQUEST, CRLF lines)", "METHOD:REQUEST" in ics and "\r\n" in ics and
            ics.startswith("BEGIN:VCALENDAR") and ics.rstrip().endswith("END:VCALENDAR"))
-    record("calendar file uses UTC times (10:00 India = 04:30Z)", f"DTSTART:{TODAY.replace('-', '')}T043000Z" in ics, re.findall(r"DTSTART:\S+", ics))
+    record("calendar file uses UTC times (23:00 India = 17:30Z)", f"DTSTART:{TODAY.replace('-', '')}T173000Z" in ics, re.findall(r"DTSTART:\S+", ics))
     record("calendar UID is the interview, SEQUENCE 0", f"UID:{ctx['today_iv']}@" in ics and "SEQUENCE:0" in ics)
     cand_mail = [m for m in msgs if m["to"] == [EMAILS["a"]]]
     record("candidate's email has no sign-in link", cand_mail and "/hiring" not in cand_mail[0]["html"])
@@ -555,6 +558,10 @@ from recruitment_dashboard.hiring import interviews
 start = now_datetime() + timedelta(minutes=30)
 end = start + timedelta(minutes=30)
 frappe.db.set_value('Interview', P['i'], {'scheduled_on': start.date(), 'from_time': start.strftime('%H:%M:00'), 'to_time': end.strftime('%H:%M:00') if end.date() == start.date() else '23:59:00'}, update_modified=False)
+# The applicant's other open interview (later today) would get its own day
+# reminder; mark it done so only this interview's reminders are counted.
+frappe.db.sql("update tabInterview set hr_reminded_day = 1, hr_reminded_hour = 1 where job_applicant = %s and name != %s and docstatus = 0",
+              (frappe.db.get_value('Interview', P['i'], 'job_applicant'), P['i']))
 frappe.db.commit()
 first = interviews.send_reminders()
 second = interviews.send_reminders()
@@ -622,7 +629,7 @@ def test_decisions(b, refs, ctx):
     record("no feedback after the decision", s == 417, s)
 
     # Round 2 today, then Reject.
-    s, m = post(b[MANAGER], "schedule_interview", form(a, round="Panel", start="18:00", end="18:30", send_invite="0"))
+    s, m = post(b[MANAGER], "schedule_interview", form(a, round="Panel", start="23:20", end="23:30", send_invite="0"))
     record("next round scheduled (Panel again after the cancelled one)", s == 200, (s, m))
     iv2 = (m or {}).get("interview")
     s, _m = post(b[MANAGER], "decide_interview", {"interview": iv2, "decision": "reject", "reason": "Other"})
@@ -638,7 +645,7 @@ def test_decisions(b, refs, ctx):
     record("default reason recorded: Did not clear the interview", ev[-1]["reason"] == "Did not clear the interview", ev[-1])
 
     # B: select after the interview; an open interview is cancelled when B is rejected later.
-    s, m = post(b[ADMIN], "schedule_interview", form(bref, start="09:00", end="09:30", interviewers=json.dumps([USERS[INTERVIEWER]]), send_invite="0"))
+    s, m = post(b[ADMIN], "schedule_interview", form(bref, start="23:30", end="23:40", interviewers=json.dumps([USERS[INTERVIEWER]]), send_invite="0"))
     ivb = (m or {}).get("interview")
     s, _m = post(b[ADMIN], "decide_interview", {"interview": ivb, "decision": "select"})
     record("Select: candidate moves Interview → Selected", s == 200 and stage_of(bref)["hr_stage"] == "Selected", (s, stage_of(bref)))
