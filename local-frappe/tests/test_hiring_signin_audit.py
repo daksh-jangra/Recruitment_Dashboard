@@ -210,7 +210,9 @@ frappe.db.commit()""", u=LOCK_USER, p=LOCK_PASSWORD)
         record("5 wrong passwords are refused", statuses == [401] * 5, statuses)
         s, reply = step_one(b, LOCK_USER, LOCK_PASSWORD)
         record("the right password is then refused: account locked", s != 200 and "locked" in json.dumps(reply), s)
-        step_one(Browser(), LOCK_USER, LOCK_PASSWORD)  # still locked: must not be recorded twice
+        record("locked reply is 429 'too many tries', not a 500 server error", s == 429, s)
+        s2, _r = step_one(Browser(), LOCK_USER, LOCK_PASSWORD)  # still locked: must not be recorded twice
+        record("still locked on the next try: 429 again", s2 == 429, s2)
         s, m = audit(admin, who=LOCK_USER, kind="sign_in")
         actions = [r["action"] for r in (m or {}).get("rows", [])]
         record("audit: 5 failed sign-ins and ONE \"Account locked\"",

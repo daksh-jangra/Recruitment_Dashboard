@@ -892,6 +892,12 @@
           p.appendChild(document.createTextNode(f.comments || "-"));
           li.appendChild(p);
         });
+        if (iv.can_give_feedback) {
+          var give = cell("a", "Give your feedback", "small");
+          give.href = "/hiring/interviews/" + encodeURIComponent(d.reference);
+          li.appendChild(cell("div", "", ""));
+          li.lastChild.appendChild(give);
+        }
         if (iv.can_change || iv.can_decide) {
           var link = cell("a", "Manage on the Interviews page", "small");
           link.href = "/hiring/interviews#iv-" + encodeURIComponent(iv.interview);
@@ -1428,6 +1434,12 @@
         li.appendChild(acts);
       } else if (data.mode === "hr" && row.tab === "feedback" && manage) {
         li.appendChild(decideButtons(row));
+      }
+      if (data.mode === "hr" && row.can_give_feedback) {
+        // HR Admin and HR Manager on the panel (review 2026-12-07: they had no way in).
+        var give = cell("a", "Give feedback", "btn btn-sm");
+        give.href = "/hiring/interviews/" + encodeURIComponent(row.reference);
+        li.appendChild(cell("span", "", "actions")).appendChild(give);
       } else if (data.mode === "interviewer" && row.can_give_feedback) {
         var a = cell("a", "Give feedback", "btn btn-sm btn-primary");
         a.href = "/hiring/interviews/" + encodeURIComponent(row.reference);

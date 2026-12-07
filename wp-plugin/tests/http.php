@@ -96,7 +96,7 @@ if ( $latest ) {
 	t_eq( posix_getpwuid( fileowner( $latest . '/submission.json' ) )['name'], 'www-data', 'files owned by the web server user' );
 	t_eq( $record['submitted_ip'], '127.0.0.1', 'submitting IP recorded' );
 	t_ok( (bool) preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $record['submitted_at'] ), 'submission time recorded in UTC' );
-	t_eq( $record['declaration']['version'], 'decl-2026-12-v1-DRAFT', 'declaration version recorded' );
+	t_eq( $record['declaration']['version'], 'decl-2026-12-v1', 'declaration version recorded' );
 	t_eq( count( $record['files'] ), 10, 'CV, photo, 5 qualification proofs, 2 job proofs and signature stored' );
 	t_eq( $record['form_version'] ?? null, 'form-spec-2026-12-03', 'new form version recorded' );
 	$mimes = array_column( $record['files'], 'mime', 'slot' );
