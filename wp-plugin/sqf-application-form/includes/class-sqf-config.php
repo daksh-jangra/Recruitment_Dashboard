@@ -15,7 +15,7 @@ final class SQF_Config {
 
 	const DECLARATION_TEXT = 'I declare that the information I have given in this application and the documents I have uploaded are true, complete, and correct to the best of my knowledge. I understand that if any information is found to be false or misleading, my application may be rejected or, if I am appointed, my appointment may be cancelled. I consent to Sequoia Fitness and Sports Technology using this information and these documents to assess my application.';
 
-	const TALENT_POOL_TEXT = 'Keep my application on file for 12 months for other suitable openings.';
+	const TALENT_POOL_TEXT = 'Keep my application on file for 24 months for other suitable openings.';
 
 	/** Spec section 9: 5 MB means 5,000,000 bytes (matches the ingest contract). */
 	const MAX_FILE_BYTES     = 5000000;

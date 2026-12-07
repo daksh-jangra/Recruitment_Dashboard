@@ -483,25 +483,50 @@ def count_private_files():
                 " if '-record-v' not in f])")
 
 
+def set_system_setting(field, value):
+    """Change one System Settings value for the running dashboard; returns the old value.
+
+    Saving and then clearing the cache once was flaky (2026-12-04 run): a web
+    worker that read the settings just before the save can write the old copy
+    back into the shared cache after it was cleared. So keep clearing until the
+    cache has shown the new value (or nothing) twice in a row.
+    """
+    return site(
+        "import time\n"
+        "prev = frappe.db.get_single_value('System Settings', P['field'])\n"
+        "frappe.db.set_single_value('System Settings', P['field'], P['value'])\n"
+        "frappe.db.commit()\n"
+        "key = frappe.get_document_cache_key('System Settings', 'System Settings')\n"
+        "good = 0\n"
+        "for _ in range(40):\n"
+        "    frappe.local.cache.clear()\n"
+        "    cached = frappe.cache.get_value(key)\n"
+        "    if cached is None or cached.get(P['field']) == P['value']:\n"
+        "        good += 1\n"
+        "        if good == 2:\n"
+        "            break\n"
+        "    else:\n"
+        "        good = 0\n"
+        "        frappe.clear_document_cache('System Settings', 'System Settings')\n"
+        "        frappe.db.commit()\n"
+        "    time.sleep(0.25)\n"
+        "else:\n"
+        "    raise RuntimeError('System Settings cache did not pick up the change')\n"
+        "result = prev",
+        field=field, value=value)
+
+
 def test_rollback_on_file_failure():
     print("\n## Risk 6: no half-saved applications or orphan files")
     # (a) A file over Frappe's own size setting is refused before anything is written.
-    before = site(
-        "prev = frappe.db.get_single_value('System Settings', 'max_file_size')\n"
-        "frappe.db.set_single_value('System Settings', 'max_file_size', 1)\n"
-        "frappe.db.commit()\n"  # Save before clearing the cache, or a concurrent
-        "frappe.clear_cache()\n"  # reader can put the old value back (flaky).
-        "result = prev"
-    )
+    before = set_system_setting("max_file_size", 1)
     files_before = count_private_files()
     try:
         rec, files = submission(ip="203.0.113.41")
         with_file(rec, files, 0, make_pdf(padding=1_500_000, fill=RUN[:1].encode()))
         status, _ = send(build(rec, files))
     finally:
-        site("frappe.db.set_single_value('System Settings', 'max_file_size', P['prev'] or 0)\n"
-             "frappe.db.commit()\n"
-             "frappe.clear_cache()", prev=before)
+        set_system_setting("max_file_size", before or 0)
     record("a file over the site's size setting is refused (413) before anything is saved",
            status == 413, f"HTTP {status}")
     record("  ...no applicant and no file left behind",
@@ -509,21 +534,13 @@ def test_rollback_on_file_failure():
 
     # (b) A failure AFTER the applicant and CV were written: the site allows
     # only PDF uploads, so Frappe refuses the photo (second file).
-    prev = site(
-        "prev = frappe.db.get_single_value('System Settings', 'allowed_file_extensions')\n"
-        "frappe.db.set_single_value('System Settings', 'allowed_file_extensions', 'PDF')\n"
-        "frappe.db.commit()\n"  # Save before clearing the cache, or a concurrent
-        "frappe.clear_cache()\n"  # reader can put the old value back (flaky).
-        "result = prev"
-    )
+    prev = set_system_setting("allowed_file_extensions", "PDF")
     files_before = count_private_files()
     try:
         rec, files = submission(ip="203.0.113.42")
         status, body = send(build(rec, files))
     finally:
-        site("frappe.db.set_single_value('System Settings', 'allowed_file_extensions', P['prev'] or '')\n"
-             "frappe.db.commit()\n"
-             "frappe.clear_cache()", prev=prev)
+        set_system_setting("allowed_file_extensions", prev or "")
     record("a failure after the CV is written is a server error (5xx, so the sender retries)",
            500 <= status < 600, f"HTTP {status}")
     record("  ...no applicant row is left behind", not applicants_with_uuid(rec["submission_uuid"]))

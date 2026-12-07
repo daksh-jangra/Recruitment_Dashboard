@@ -230,7 +230,7 @@ PHP; the form must detect that (empty POST with a request body larger than
 | H2 | I accept the declaration | Yes | Checkbox must be ticked. |
 | H3 | Type your full name | Yes | Must match B1 ignoring case and extra spaces (same rule as the existing ingest validator). |
 | H4 | Signature | Yes | Drawn on screen or uploaded image — **[Decide]** Q3. Either way it is stored as one PNG or JPG, ≤ 5 MB, and must not be blank. |
-| H5 | Talent-pool consent | No | "Keep my application on file for 12 months for other suitable openings." Unticked by default. Needed because `docs/design.md` makes retention of rejected applications depend on this consent (**[Decide]** Q6). |
+| H5 | Talent-pool consent | No | "Keep my application on file for 24 months for other suitable openings." Unticked by default. Needed because `docs/design.md` makes retention of rejected applications depend on this consent (**[Decide]** Q6). |
 | H6 | Privacy notice | Shown, not entered | Short notice: who processes the data, why, retention, contact for deletion requests (**[Decide]** Q6). |
 
 **Draft declaration text (for HR/legal to approve, Q2):**

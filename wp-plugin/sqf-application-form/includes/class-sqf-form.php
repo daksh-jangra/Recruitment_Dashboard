@@ -29,6 +29,16 @@ final class SQF_Form {
 		add_action( 'template_redirect', array( __CLASS__, 'handle_request' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
 		add_filter( 'document_title_parts', array( __CLASS__, 'title_parts' ) );
+		add_filter( 'document_title_separator', array( __CLASS__, 'title_separator' ) );
+	}
+
+	/**
+	 * A plain "-" between the title parts on the form page (no long dash;
+	 * 2026-12-07). Written as an entity because WordPress "prettifies" a
+	 * spaced "-" in the title (wptexturize on document_title) into a long dash.
+	 */
+	public static function title_separator( $sep ) {
+		return self::page_has_form() ? '&#45;' : $sep;
 	}
 
 	/**
@@ -45,7 +55,7 @@ final class SQF_Form {
 		} elseif ( isset( $_GET['sqf_done'] ) && ! self::$state['submitted'] ) { // phpcs:ignore WordPress.Security.NonceVerification
 			$token          = (string) wp_unslash( $_GET['sqf_done'] ); // phpcs:ignore WordPress.Security.NonceVerification
 			$valid          = preg_match( '/^[0-9a-f]{32}$/', $token ) && is_array( get_transient( 'sqf_done_' . $token ) );
-			$parts['title'] = ( $valid ? 'Application submitted – ' : 'Confirmation expired – ' ) . $parts['title'];
+			$parts['title'] = ( $valid ? 'Application submitted: ' : 'Confirmation expired: ' ) . $parts['title'];
 		}
 		return $parts;
 	}
@@ -533,7 +543,7 @@ final class SQF_Form {
 		self::input( 'typed_name', 'Type your full name', $v, $errors, array( 'required' => true, 'maxlength' => 140, 'autocomplete' => 'off', 'hint' => 'Exactly as you entered it in Personal details.' ) );
 		self::signature( $errors );
 		self::checkbox( 'talent_pool', SQF_Config::TALENT_POOL_TEXT, $v, $errors );
-		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or longer only if you tick the box above. To ask for your data to be deleted, contact our HR team. <strong>(DRAFT: to be approved by HR.)</strong></p></div>';
+		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or for 24 months if you tick the box above. To ask for your data to be deleted, contact our HR team. <strong>(DRAFT: to be approved by HR.)</strong></p></div>';
 		self::fieldset_close();
 
 		echo '<div class="sqf-actions"><button type="submit" class="sqf-submit">Submit application</button></div>';

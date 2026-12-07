@@ -40,7 +40,7 @@
     <tr><th>Mobile</th><td>{{ masked.mobile | e }}</td></tr>
     <tr><th>Father's / Husband's name</th><td>{{ masked.father_husband_name | e }}</td></tr>
     <tr><th>Address</th><td>{{ masked.address | e }}</td></tr>
-    <tr><th>Talent pool</th><td>{{ "Agreed to be kept on file for 12 months" if talent_pool_consent else "Not agreed" }}</td></tr>
+    <tr><th>Talent pool</th><td>{{ "Agreed to be kept on file for 24 months" if talent_pool_consent else "Not agreed" }}</td></tr>
   </table>
   <p class="meta">Personal details are masked in this record. Authorised HR staff see them in the HR screen.</p>
 

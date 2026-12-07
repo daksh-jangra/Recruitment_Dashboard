@@ -168,6 +168,33 @@
     }).catch(function () {
       document.getElementById("load-error").hidden = false;
     });
+    // Quick links: the person's own saved filters (same roles as the list).
+    call("list_saved_filters").then(function (data) {
+      var list = document.getElementById("quick-list");
+      data.filters.forEach(function (f) {
+        var a = cell("a", f.label);
+        a.href = savedFilterLink(f.filters);
+        var span = cell("span", "", "grow");
+        span.appendChild(a);
+        var li = document.createElement("li");
+        li.appendChild(span);
+        list.appendChild(li);
+      });
+      document.getElementById("saved-none").hidden = data.filters.length > 0;
+    }).catch(function () {});
+  }
+
+  // Address of the applications list with a saved filter applied (the list
+  // reads its filters from the address, see readState).
+  function savedFilterLink(f) {
+    var params = new URLSearchParams();
+    var stage = f.stage || "active";
+    if (stage !== "active") params.set("stage", STAGES.indexOf(stage) >= 0 ? slug(stage) : stage);
+    FILTER_KEYS.forEach(function (k) { if (f[k]) params.set(k, f[k]); });
+    if (f.sort && f.sort !== "applied") params.set("sort", f.sort);
+    if (f.order) params.set("order", f.order);
+    var qs = params.toString();
+    return "/hiring/applications" + (qs ? "?" + qs : "");
   }
 
   // --- Shared formatting ------------------------------------------------------
@@ -580,7 +607,7 @@
         setA("candidate.email", d.candidate.email);
         setA("candidate.position", d.candidate.position);
         document.querySelector('[data-a="category_text"]').textContent = d.candidate.category ? "· " + d.candidate.category : "";
-        setA("talent_text", d.candidate.talent_pool_consent ? "Agreed to be kept on file for 12 months" : "Not agreed");
+        setA("talent_text", d.candidate.talent_pool_consent ? "Agreed to be kept on file for 24 months" : "Not agreed");
         // Other applications from the same email address (checkpoint 6).
         var also = d.also_applied || [];
         var alsoDd = document.getElementById("also-dd");
