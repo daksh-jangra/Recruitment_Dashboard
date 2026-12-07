@@ -61,7 +61,7 @@ TEMPLATES = {
     ),
 }
 TALENT_POOL_LINE = ("As you agreed when you applied, we will keep your application on file for "
-                    "12 months and may contact you about other suitable posts.")
+                    "24 months and may contact you about other suitable posts.")
 
 # Emails HR can choose to send with a stage button, by target stage.
 STAGE_EMAILS = {"Shortlisted": "shortlisted", "Rejected": "not_selected", "Offer sent": "offer"}

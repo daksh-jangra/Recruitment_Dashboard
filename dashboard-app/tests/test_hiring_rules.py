@@ -576,9 +576,6 @@ class AuditAndSignInTest(unittest.TestCase):
         self.assertIn("recruitment_dashboard.hiring.audit.record_lockout", hooks["after_request"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class CleanOutRules(unittest.TestCase):
     """Checkpoint 8: the agreed periods and reasons (2026-12-03)."""
 
@@ -598,3 +595,39 @@ class CleanOutRules(unittest.TestCase):
     def test_audit_log_can_show_deletions(self):
         self.assertEqual(rules.AUDIT_KINDS["deleted"], ("Application deleted",))
         self.assertEqual(rules.AUDIT_KIND_LABELS["deleted"], "Deleted applications")
+
+
+class TalentPoolPeriodMatches(unittest.TestCase):
+    """2026-12-07: what applicants are told about the talent pool must match
+    how long the dashboard keeps them (24 months)."""
+
+    def test_every_text_says_the_kept_period(self):
+        months = f"{rules.KEEP_TALENT_POOL_MONTHS} months"
+        places = {
+            "form tick box": PROJECT_ROOT / "wp-plugin/sqf-application-form/includes/class-sqf-config.php",
+            "form privacy note": PROJECT_ROOT / "wp-plugin/sqf-application-form/includes/class-sqf-form.php",
+            "applicant email": PACKAGE_ROOT / "hiring/notify.py",
+            "applicant page": PACKAGE_ROOT / "public/hiring/hiring.js",
+            "PDF record": PACKAGE_ROOT / "templates/hiring/record.html",
+        }
+        for where, path in places.items():
+            with self.subTest(where=where):
+                self.assertIn(months, path.read_text(encoding="utf-8"))
+        label = next(f["label"] for f in json.loads((PACKAGE_ROOT / "fixtures/custom_field.json").read_text())
+                     if f.get("fieldname") == "talent_pool_consent")
+        self.assertIn(f"{rules.KEEP_TALENT_POOL_MONTHS} Months", label)
+
+    def test_no_text_still_says_12_months_for_the_talent_pool(self):
+        old = ("on file for 12 months", "12 months and may contact you", "or longer only if you tick")
+        for path in [PACKAGE_ROOT / "hiring/notify.py", PACKAGE_ROOT / "public/hiring/hiring.js",
+                     PACKAGE_ROOT / "templates/hiring/record.html",
+                     PROJECT_ROOT / "wp-plugin/sqf-application-form/includes/class-sqf-config.php",
+                     PROJECT_ROOT / "wp-plugin/sqf-application-form/includes/class-sqf-form.php"]:
+            text = path.read_text(encoding="utf-8")
+            for phrase in old:
+                with self.subTest(file=path.name, phrase=phrase):
+                    self.assertNotIn(phrase, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

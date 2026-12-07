@@ -607,7 +607,7 @@
   "dt": "Job Applicant",
   "fieldname": "talent_pool_consent",
   "fieldtype": "Check",
-  "label": "Keep on File for 12 Months (Talent Pool)",
+  "label": "Keep on File for 24 Months (Talent Pool)",
   "insert_after": "declaration_signature",
   "module": "Recruitment Dashboard",
   "idx": 35

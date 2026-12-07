@@ -58,8 +58,9 @@ t_ok( false !== strpos( $bad_ctc['body'], 'as a number in lakhs per year' ), 'th
 t_ok( (bool) preg_match( '/<label for="sqf-current_ctc">[^<]*<span class="sqf-req" data-req="employed"><span class="sqf-star" aria-hidden="true">\*<\/span><span class="sqf-sr">required<\/span>/', $bad_ctc['body'] ), 'current CTC shows a red asterisk when a job is marked current (F2)' );
 t_ok( (bool) preg_match( '/<title>Error: /', $bad_ctc['body'] ), 'page title starts with "Error:" when there are errors (F10)' );
 t_ok( ! preg_match( '/<title>(Error|Application submitted)/', $r['body'] ), 'plain form page title is unchanged (F10)' );
+t_ok( (bool) preg_match( '/<title>[^<]* &#0?45; [^<]*<\/title>/', $r['body'] ) && ! preg_match( '/<title>[^<]*(&#821[12];|\xE2\x80[\x93\x94])/', $r['body'] ), 'form page title uses a plain "-", no long dash (2026-12-07)' );
 $expired = http( 'GET', $page_url . ( false === strpos( $page_url, '?' ) ? '?' : '&' ) . 'sqf_done=' . str_repeat( 'ab', 16 ) );
-t_ok( (bool) preg_match( '/<title>Confirmation expired – /', $expired['body'] ) && false !== strpos( $expired['body'], 'confirmation page has expired' ), 'unknown confirmation link says it has expired (title and page)' );
+t_ok( (bool) preg_match( '/<title>Confirmation expired: /', $expired['body'] ) && false !== strpos( $expired['body'], 'confirmation page has expired' ), 'unknown confirmation link says it has expired (title and page)' );
 
 // =============================================================================
 t_section( 'Valid submission' );
@@ -76,7 +77,7 @@ t_ok( ! preg_match( '/Testkumari|example\.test|98765|1994/', $confirm['body'] ),
 t_ok( (bool) preg_match( '/at [0-9]{2}:[0-9]{2} IST/', $confirm['body'] ), 'confirmation shows the time in IST' );
 $again = follow( $valid );
 t_eq( reference_in( $again['body'] ?? '' ), $reference, 'refreshing the confirmation shows the same reference (kept 30 minutes)' );
-t_ok( (bool) preg_match( '/<title>Application submitted – /', $confirm['body'] ), 'confirmation page title starts with "Application submitted" (F10)' );
+t_ok( (bool) preg_match( '/<title>Application submitted: /', $confirm['body'] ), 'confirmation page title starts with "Application submitted" (F10)' );
 t_eq( count( submissions() ), $before + 1, 'exactly one outbox entry created' );
 
 $dirs   = submissions();
