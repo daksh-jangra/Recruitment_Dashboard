@@ -1,0 +1,62 @@
+{#- Standard CV (2026-12-07, design/mockups/standard-cv.html): one fixed layout
+    for every applicant, drawn only from the form answers. Filled by hiring.js
+    from get_applicant, so each role gets exactly the sections it gets on the
+    applicant page. No personal details (the city is one), no photo: those stay
+    behind Reveal and the document viewer, which record every look. -#}
+    <p class="small no-print" style="margin-bottom:12px"><a href="/hiring/applications/{{ reference | e }}">← Back to the applicant's details</a></p>
+
+    {% include "templates/hiring/flip.html" %}
+
+    <div class="notice danger" id="load-error" hidden>
+      <span>This application could not be loaded. Please refresh the page.</span>
+    </div>
+
+    <div id="cv-page" aria-busy="true">
+    <header class="card applicant-head no-print">
+      <div class="avatar" aria-hidden="true" data-a="initials"></div>
+      <div style="flex:1;min-width:220px">
+        <h1 data-a="applicant_name"></h1>
+        <div class="applicant-meta">
+          <span data-a="job_title"></span>
+          <span class="mono" data-a="reference"></span>
+          <span data-a="applied_text"></span>
+        </div>
+      </div>
+      <span class="stage" data-a="stage"></span>
+    </header>
+
+    <div class="cv-tools no-print">
+      <button class="btn btn-sm" type="button" id="cv-print">Print or save as PDF</button>
+    </div>
+
+    <article class="cv" aria-label="Standard CV">
+      <div class="cv-top">
+        <div class="cv-who">
+          <h2 data-a="applicant_name"></h2>
+          <p class="cv-post">Applied for <span data-a="job_title"></span><span data-a="category_text"></span></p>
+          <ul class="cv-facts">
+            <li id="cv-exp"></li>
+            <li id="cv-notice" hidden>Notice period <strong data-a="notice_text"></strong></li>
+          </ul>
+        </div>
+        <div class="cv-initials" aria-hidden="true" data-a="initials"></div>
+      </div>
+
+      <section id="cv-experience" data-section="experience">
+        <h3>Work experience</h3>
+        <div id="cv-jobs"></div>
+      </section>
+
+      <section id="cv-education" data-section="qualifications">
+        <h3>Education</h3>
+        <div id="cv-edu"></div>
+      </section>
+
+      <section id="cv-glance">
+        <h3>At a glance</h3>
+        <div class="cv-grid" id="cv-boxes"></div>
+      </section>
+
+      <p class="cv-foot">Made from the application form answers · reference <span class="mono" data-a="reference"></span> · the applicant's own CV is under Documents on the applicant's page.</p>
+    </article>
+    </div>

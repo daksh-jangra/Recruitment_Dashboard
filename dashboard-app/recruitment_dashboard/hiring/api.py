@@ -190,8 +190,9 @@ def _record(name, event, **fields):
     }).insert(ignore_permissions=True)
 
 
-def _list_args():
-    raw = {key: value for key, value in (frappe.local.form_dict or {}).items() if key != "cmd"}
+def _list_args(skip=()):
+    raw = {key: value for key, value in (frappe.local.form_dict or {}).items()
+           if key != "cmd" and key not in skip}
     unknown = set(raw) - {"stage", "q", "job", "teaching", "talent", "exp_min", "exp_max",
                           "applied", "sort", "order", "page"}
     if unknown:
@@ -207,6 +208,16 @@ def list_applications(**_kwargs):
     """Applications list: non-sensitive columns only (HR Admin, Manager, Auditor)."""
     require_screen("applications")
     return applicants.list_applications(_list_args())
+
+
+@frappe.whitelist(methods=["GET"])
+def list_neighbours(reference=None, **_kwargs):
+    """Previous / Next on the applicant page and Standard CV (2026-12-07):
+    this applicant's place in the Applications list with the given filters.
+    Same roles and filter checks as the list; returns references only."""
+    require_screen("applications")
+    applicants.find_name(reference)  # unknown reference -> refused like the page
+    return applicants.neighbours(_list_args(skip=("reference",)), reference)
 
 
 @frappe.whitelist(methods=["GET"])

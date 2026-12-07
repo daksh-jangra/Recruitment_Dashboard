@@ -1,0 +1,11 @@
+{#- Previous / Next through the Applications list HR came from (2026-12-07).
+    hiring.js fills it from list_neighbours, using the list's filters that the
+    Applications page saved for this browser tab. Hidden when there is no list
+    to walk (for example a link opened from an email). -#}
+    <nav class="flip no-print" id="flip" aria-label="Move through your list" hidden>
+      <span class="where">Applicant <strong id="flip-pos"></strong> in <a id="flip-list" href="/hiring/applications">your list</a></span>
+      <span class="flip-buttons">
+        <a class="btn btn-sm" id="flip-prev" href="#" aria-disabled="true">◀ Previous</a>
+        <a class="btn btn-sm" id="flip-next" href="#" aria-disabled="true">Next ▶</a>
+      </span>
+    </nav>
