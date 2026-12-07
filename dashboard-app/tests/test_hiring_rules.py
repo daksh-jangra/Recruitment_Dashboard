@@ -77,6 +77,14 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(rules.screen_for_path("/hiring/applications/SQF-261202-7K3M9Q"), "applicant")
         self.assertEqual(rules.reference_from_path("/hiring/applications/SQF-261202-7K3M9Q"), "SQF-261202-7K3M9Q")
         self.assertIsNone(rules.screen_for_path("/hiring/applications/candidate@example.invalid"))
+        # Standard CV (2026-12-07).
+        self.assertEqual(rules.screen_for_path("/hiring/applications/SQF-261202-7K3M9Q/cv"), "cv")
+        self.assertEqual(rules.reference_from_path("/hiring/applications/SQF-261202-7K3M9Q/cv"), "SQF-261202-7K3M9Q")
+        self.assertIsNone(rules.screen_for_path("/hiring/applications/SQF-261202-7K3M9Q/cv/x"))
+        self.assertIsNone(rules.screen_for_path("/hiring/applications/not-a-ref/cv"))
+        self.assertEqual(rules.SCREEN_ACCESS["cv"], rules.SCREEN_ACCESS["applicant"])
+        self.assertNotIn(rules.INTERVIEWER, rules.SCREEN_ACCESS["cv"])
+        self.assertEqual(rules.MENU_PARENT["cv"], "applications")
         self.assertIsNone(rules.screen_for_path("/hiring/applications/SQF-261202-7K3M9Q/x"))
         self.assertIsNone(rules.reference_from_path("/hiring/applications"))
 

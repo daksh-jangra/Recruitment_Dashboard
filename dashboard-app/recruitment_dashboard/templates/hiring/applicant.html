@@ -4,7 +4,9 @@
     Documents open in the viewer (documents.html) after the virus scan.
     Stage buttons (checkpoint 5): the server sends the moves allowed for this
     user from this stage (stage_options) and checks every move again. -#}
-    <p class="small" style="margin-bottom:12px"><a href="/hiring/applications">← Applications</a></p>
+    <p class="small" style="margin-bottom:12px"><a href="/hiring/applications" id="back-to-list">← Applications</a></p>
+
+    {% include "templates/hiring/flip.html" %}
 
     <div class="notice danger" id="load-error" hidden>
       <span>This application could not be loaded. Please refresh the page.</span>
@@ -27,6 +29,7 @@
     <nav class="section-nav" aria-label="Sections on this page">
       <a href="#candidate" data-section="candidate">Candidate</a><a href="#qualifications" data-section="qualifications">Qualifications</a><a href="#experience" data-section="experience">Experience</a>
       <a href="#salary" data-section="salary">Salary and notice</a><a href="#documents" data-section="documents">Documents</a><a href="#declaration" data-section="declaration">Declaration</a><a href="#history" data-section="history">History</a>
+      <a href="/hiring/applications/{{ reference | e }}/cv" title="Opens this applicant's Standard CV">Standard CV ↗</a>
     </nav>
     <div class="grid-2">
       <div>

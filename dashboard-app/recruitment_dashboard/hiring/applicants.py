@@ -195,6 +195,30 @@ def list_applications(args):
     }
 
 
+def neighbours(args, reference):
+    """Where an applicant sits in the Applications list with these filters and
+    this sort: position (1-based), total, and the references just before and
+    after. Same conditions and order as list_applications, so Previous / Next
+    walks exactly the list HR came from. Only references are returned."""
+    where, values = _where(args)
+    order = "asc" if args["order"] == "asc" else "desc"
+    sort_sql = SORT_SQL[rules.LIST_SORTS[args["sort"]]]
+    refs = [r[0] for r in frappe.db.sql(
+        f"""select ja.reference_number {JOINS} where {where}
+            order by {sort_sql} {order}, ja.reference_number {order}""",
+        values,
+    )]
+    if reference not in refs:
+        return {"position": None, "total": len(refs), "previous": None, "next": None}
+    i = refs.index(reference)
+    return {
+        "position": i + 1,
+        "total": len(refs),
+        "previous": refs[i - 1] if i > 0 else None,
+        "next": refs[i + 1] if i + 1 < len(refs) else None,
+    }
+
+
 def find_name(reference):
     """Internal record name for an SQF reference, or raise DoesNotExistError."""
     if not rules.is_reference(reference):

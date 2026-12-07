@@ -395,12 +395,74 @@ result = {'stage': frappe.db.get_value('Job Applicant', name, 'hr_stage'),
            f"{now} {replies}")
 
 
+def walk_list(b, params):
+    """Every reference in the Applications list for these filters, page by page."""
+    refs, page = [], 1
+    while True:
+        st, d, _ = get_json(b, "list_applications", dict(params, page=page))
+        if st != 200:
+            raise RuntimeError(f"list failed: {st}")
+        refs += [r["reference"] for r in d["rows"]]
+        if page >= d["page_count"]:
+            return refs
+        page += 1
+
+
+def test_standard_cv(role, b, snap, refs):
+    """Standard CV page and Previous / Next (2026-12-07)."""
+    label = role.replace("Hiring ", "")
+    target = next(r for r in snap["rows"] if r["reference_number"])
+    ref = target["reference_number"]
+    status, _h, page = b.page(f"/hiring/applications/{ref}/cv")
+    html = page.decode("utf-8", "replace")
+    record(f"{label}: Standard CV page opens", status == 200 and 'data-screen="cv"' in html, str(status))
+    record(f"{label}: Standard CV page title shows the reference, not the name",
+           f"<title>{ref} - Sequoia HR</title>" in html and target["applicant_name"] not in html.split("</title>")[0])
+    record(f"{label}: Standard CV page itself carries no applicant data (it comes from get_applicant)",
+           target["applicant_name"] not in html and (target.get("email_id") or "@@") not in html)
+    status, _h, _p = b.page("/hiring/applications/SQF-990101-ZZZZZZ/cv")
+    record(f"{label}: unknown Standard CV page -> 404", status == 404, str(status))
+    status, _h, page = b.page(f"/hiring/applications/{ref}")
+    record(f"{label}: applicant page has the Standard CV button",
+           f'href="/hiring/applications/{ref}/cv"' in page.decode("utf-8", "replace"))
+
+    # Previous / Next must walk exactly the list HR sees, in the same order.
+    for params in ({"stage": "all", "sort": "name", "order": "asc"}, {"stage": "active"},
+                   {"stage": "all", "job": "tgt-math", "sort": "experience"}):
+        order = walk_list(b, params)
+        picks = sorted({0, len(order) // 2, len(order) - 1}) if order else []
+        bad = []
+        for i in picks:
+            st, n, _ = get_json(b, "list_neighbours", dict(params, reference=order[i]))
+            want = {"position": i + 1, "total": len(order),
+                    "previous": order[i - 1] if i else None,
+                    "next": order[i + 1] if i + 1 < len(order) else None}
+            if st != 200 or n != want:
+                bad.append((i, st, n, want))
+        record(f"{label}: Previous / Next matches the list order ({params})", order and not bad, str(bad)[:300])
+    st, n, _ = get_json(b, "list_neighbours", {"stage": "Joined", "q": "zz-nobody-zz", "reference": ref})
+    record(f"{label}: an applicant not in the list gets no Previous / Next",
+           st == 200 and n == {"position": None, "total": 0, "previous": None, "next": None}, f"{st} {n}")
+    st, n, _ = get_json(b, "list_neighbours", {"stage": "all"})
+    record(f"{label}: Previous / Next without a reference is refused", st in (404, 417), str(st))
+    st, n, _ = get_json(b, "list_neighbours", {"stage": "nonsense", "reference": ref})
+    record(f"{label}: Previous / Next with a bad filter is refused (417)", st == 417, str(st))
+    st, n, _ = get_json(b, "list_neighbours", {"surname": "x", "reference": ref})
+    record(f"{label}: Previous / Next with an unknown filter is refused (417)", st == 417, str(st))
+    st, n, body = get_json(b, "list_neighbours", {"stage": "all", "reference": ref})
+    record(f"{label}: Previous / Next sends only positions and references",
+           st == 200 and set(n) == {"position", "total", "previous", "next"} and "@" not in body, body[:200])
+    status, _ = post(b, "list_neighbours", {"stage": "all", "reference": ref})
+    record(f"{label}: Previous / Next refuses POST (read-only)", status in (403, 405), str(status))
+
+
 def test_refused(refs):
     print("\n## Interviewer, no-role user and signed-out visitor")
     ref = refs["seed.01@example.test"]
     calls = (("GET", "list_applications", {}), ("GET", "get_applicant", {"reference": ref}),
              ("POST", "mark_opened", {"reference": ref}), ("POST", "reveal_personal", {"reference": ref}),
-             ("POST", "add_note", {"reference": ref, "note": "x"}))
+             ("POST", "add_note", {"reference": ref, "note": "x"}),
+             ("GET", "list_neighbours", {"reference": ref, "stage": "all"}))
     interviewer = signed_in(INTERVIEWER)
     no_role = Browser()
     no_role.login(NO_ROLE, PASSWORD)
@@ -413,9 +475,15 @@ def test_refused(refs):
                 st, _d = post(b, name, params)
             if st not in (401, 403):
                 bad.append((name, st))
-        record(f"{who}: all 5 application methods refused", not bad, str(bad))
+        record(f"{who}: all 6 application methods refused", not bad, str(bad))
     status, _h, _b = interviewer.page("/hiring/applications/" + ref)
     record("Interviewer: applicant page -> 403", status == 403, str(status))
+    status, _h, _b = interviewer.page("/hiring/applications/" + ref + "/cv")
+    record("Interviewer: Standard CV page -> 403", status == 403, str(status))
+    status, _h, _b = no_role.page("/hiring/applications/" + ref + "/cv")
+    record("no-role user: Standard CV page -> 403", status == 403, str(status))
+    status, headers, _b = Browser().page("/hiring/applications/" + ref + "/cv")
+    record("signed-out visitor: Standard CV page -> sign-in", status in (301, 302, 303) and "/login" in str(headers), str(status))
     for doctype in ("Hiring%20Event", "Hiring%20Note"):
         status, _h, _b = signed_in(ADMIN).request(f"/api/resource/{doctype}")
         record(f"HR Admin: REST access to {urllib.parse.unquote(doctype)} refused", status == 403, str(status))
@@ -436,7 +504,8 @@ def main():
             print(f"\n## {role.replace('Hiring ', '')}")
             b = signed_in(role)
             for test in (lambda: test_list(role, b, snap), lambda: test_applicant(role, b, snap, refs),
-                         lambda: test_reveal_and_notes(role, b, snap, refs)):
+                         lambda: test_reveal_and_notes(role, b, snap, refs),
+                         lambda: test_standard_cv(role, b, snap, refs)):
                 try:
                     test()
                 except Exception as exc:  # report and continue

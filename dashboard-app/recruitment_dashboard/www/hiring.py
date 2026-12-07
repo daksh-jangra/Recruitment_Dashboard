@@ -60,7 +60,7 @@ def get_context(context):
         raise frappe.PermissionError("Not permitted.")
 
     reference = None
-    if screen in ("applicant", "documents", "interview_candidate"):
+    if screen in ("applicant", "documents", "cv", "interview_candidate"):
         reference = reference_from_path(path)
         # 404 for an unknown reference (same answer whatever the reason).
         name = frappe.db.get_value("Job Applicant", {"reference_number": reference}, "name")

@@ -263,6 +263,8 @@
     return state;
   }
 
+  var LIST_KEY = "sqf-hiring-list";
+
   function writeState(state) {
     var params = new URLSearchParams();
     if (state.stage !== "active") params.set("stage", STAGES.indexOf(state.stage) >= 0 ? slug(state.stage) : state.stage);
@@ -272,6 +274,9 @@
     if (state.page !== "1") params.set("page", state.page);
     var qs = params.toString();
     window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : ""));
+    // Remembered for this browser tab only, so Previous / Next on an applicant
+    // walks the same list (filters and order, never applicant data).
+    try { window.sessionStorage.setItem(LIST_KEY, qs); } catch (e) { /* storage off: no Previous / Next */ }
   }
 
   function applications() {
@@ -1009,7 +1014,146 @@
 
     // First open by HR Admin or Manager moves New to Under review (the server
     // decides and records it), then the page loads.
+    flipBar(reference, "");
     call("mark_opened", { reference: reference }, "POST").catch(function () {}).then(load);
+  }
+
+  // ----- Previous / Next through the list (2026-12-07) -----
+  // suffix is "" for the applicant page and "/cv" for the Standard CV, so
+  // each button keeps you on the same kind of page.
+  function flipBar(reference, suffix) {
+    var bar = document.getElementById("flip");
+    if (!bar) return;
+    var qs = null;
+    try { qs = window.sessionStorage.getItem(LIST_KEY); } catch (e) { qs = null; }
+    if (qs === null) return; // not opened from the list in this tab
+    var listHref = "/hiring/applications" + (qs ? "?" + qs : "");
+    document.getElementById("flip-list").href = listHref;
+    var back = document.getElementById("back-to-list");
+    if (back) back.href = listHref;
+    var params = {};
+    new URLSearchParams(qs).forEach(function (value, key) {
+      if (key !== "page") params[key] = value;
+    });
+    if (params.stage && STAGES.indexOf(params.stage) < 0) {
+      // The address uses "under-review"; the server wants "Under review".
+      STAGES.forEach(function (s) { if (slug(s) === params.stage) params.stage = s; });
+    }
+    params.reference = reference;
+    call("list_neighbours", params).then(function (n) {
+      if (!n.position) return; // no longer in that list (for example after a stage move)
+      document.getElementById("flip-pos").textContent = n.position + " of " + n.total;
+      [["flip-prev", n.previous], ["flip-next", n.next]].forEach(function (pair) {
+        var a = document.getElementById(pair[0]);
+        if (pair[1]) {
+          a.href = "/hiring/applications/" + encodeURIComponent(pair[1]) + suffix;
+          a.removeAttribute("aria-disabled");
+        }
+      });
+      bar.hidden = false;
+    }).catch(function () {});
+  }
+
+  // ----- Standard CV (/hiring/applications/<reference>/cv, 2026-12-07) -----
+  // One fixed layout for every applicant, from the form answers only. Uses
+  // get_applicant, so each role sees the same sections as on the applicant page.
+  function cvScreen() {
+    var reference = document.body.getAttribute("data-reference");
+
+    function row(title, sub, right, rightSmall) {
+      var r = cell("div", "", "cv-row");
+      var left = cell("div", "");
+      left.appendChild(cell("div", text(title), "t"));
+      if (sub) left.appendChild(cell("div", sub, "s"));
+      var end = cell("div", "", "r");
+      end.appendChild(cell("strong", right || ""));
+      end.appendChild(cell("span", rightSmall || ""));
+      r.appendChild(left);
+      r.appendChild(end);
+      return r;
+    }
+
+    function box(label, value) {
+      var b = cell("div", "", "cv-box");
+      b.appendChild(cell("span", label));
+      b.appendChild(cell("strong", value));
+      return b;
+    }
+
+    function render(d) {
+      var sections = {};
+      d.sections.forEach(function (s) { sections[s] = true; });
+      document.querySelectorAll("#cv-page [data-section]").forEach(function (el) {
+        if (!sections[el.getAttribute("data-section")]) el.remove();
+      });
+      var initials = (d.applicant_name || "").split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join("").toUpperCase();
+      setA("initials", initials);
+      setA("applicant_name", d.applicant_name);
+      setA("job_title", d.job_title);
+      setA("reference", d.reference);
+      setA("applied_text", "Applied " + when(d.applied_at, true));
+      document.querySelector('[data-a="category_text"]').textContent = d.job_category ? " · " + d.job_category : "";
+      document.querySelectorAll('[data-a="stage"]').forEach(function (el) { stageBadge(el, d.stage); });
+
+      var exp = document.getElementById("cv-exp");
+      exp.textContent = "";
+      if (d.is_fresher) {
+        exp.appendChild(cell("strong", "Fresher"));
+      } else {
+        exp.appendChild(cell("strong", monthsLong(d.experience_months)));
+        exp.appendChild(document.createTextNode(" experience"));
+      }
+      if (d.salary && d.salary.notice_period) {
+        setA("notice_text", d.salary.notice_period);
+        document.getElementById("cv-notice").hidden = false;
+      }
+
+      var jobs = document.getElementById("cv-jobs");
+      if (jobs) {
+        jobs.textContent = "";
+        if (d.is_fresher || !(d.experience || []).length) {
+          jobs.appendChild(row("Fresher", "No work experience yet", "", ""));
+        }
+        // Latest job first, as on most CVs.
+        (d.experience || []).slice().sort(function (a, b) {
+          return (b.from_month || "").localeCompare(a.from_month || "");
+        }).forEach(function (e) {
+          var sub = [e.organization, e.post_held ? "post held: " + e.post_held : ""].filter(Boolean).join(" · ");
+          var dates = monthText(e.from_month) + " - " + (e.current ? "now" : monthText(e.to_month));
+          jobs.appendChild(row(e.designation, sub, dates, e.total_months ? months(e.total_months) : ""));
+        });
+      }
+
+      var edu = document.getElementById("cv-edu");
+      if (edu) {
+        edu.textContent = "";
+        // Highest first: the server sends them from Class X upwards.
+        (d.qualifications || []).slice().reverse().forEach(function (q) {
+          var sub = [q.board, q.subjects].filter(Boolean).join(" · ");
+          edu.appendChild(row(q.qualification || q.level, sub, q.result || "", q.year ? String(q.year) : ""));
+        });
+      }
+
+      var boxes = document.getElementById("cv-boxes");
+      boxes.textContent = "";
+      boxes.appendChild(box("CTET", d.ctet ? "Yes" : "No"));
+      boxes.appendChild(box("B.Ed.", d.bed ? "Yes" : "No"));
+      if (d.salary) {
+        boxes.appendChild(box("Current CTC", d.salary.current_ctc_lpa ? d.salary.current_ctc_lpa + " LPA" : (d.is_fresher ? "Fresher" : "-")));
+        boxes.appendChild(box("Expected CTC", d.salary.expected_ctc_lpa ? d.salary.expected_ctc_lpa + " LPA" : "-"));
+      }
+      document.getElementById("cv-page").setAttribute("aria-busy", "false");
+    }
+
+    document.getElementById("cv-print").addEventListener("click", function () { window.print(); });
+    flipBar(reference, "/cv");
+    // Opening the Standard CV counts as opening the application (decision 6:
+    // New -> Under review for HR Admin and Manager; the server decides).
+    call("mark_opened", { reference: reference }, "POST").catch(function () {}).then(function () {
+      return call("get_applicant", { reference: reference });
+    }).then(render).catch(function () {
+      document.getElementById("load-error").hidden = false;
+    });
   }
 
   // ----- Document viewer (/hiring/applications/<reference>/documents) -----
@@ -1958,7 +2102,7 @@
     load();
   }
 
-  var screens = { home: home, applications: applications, applicant: applicant, documents: viewerScreen,
+  var screens = { home: home, applications: applications, applicant: applicant, cv: cvScreen, documents: viewerScreen,
                   interviews: interviewsScreen, interview_candidate: interviewCandidate,
                   audit: auditScreen, settings: settingsScreen };
   var screen = document.body.getAttribute("data-screen");

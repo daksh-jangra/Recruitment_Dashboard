@@ -48,12 +48,16 @@ SCREEN_ACCESS = {
     # Its documents and records: /hiring/applications/<reference>/documents.
     # The Auditor sees only the application record there (get_documents).
     "documents": {ADMIN, MANAGER, AUDITOR},
+    # Standard CV: /hiring/applications/<reference>/cv (2026-12-07). Same data
+    # and same per-role sections as the applicant page (get_applicant).
+    "cv": {ADMIN, MANAGER, AUDITOR},
     # The limited candidate page for interview panels: /hiring/interviews/<reference>.
     # An Interviewer sees only their own candidates (checked per candidate).
     "interview_candidate": {ADMIN, MANAGER, INTERVIEWER},
 }
 # Menu item to highlight on screens that are not menu items.
-MENU_PARENT = {"applicant": "applications", "documents": "applications", "interview_candidate": "interviews"}
+MENU_PARENT = {"applicant": "applications", "documents": "applications", "cv": "applications",
+               "interview_candidate": "interviews"}
 
 # Menu per role, in order (approved mockups and plan section 1).
 MENUS = {
@@ -150,8 +154,8 @@ def screen_for_path(path):
         rest = path[len(prefix):].split("/")
         if len(rest) == 1 and is_reference(rest[0]):
             return "applicant"
-        if len(rest) == 2 and is_reference(rest[0]) and rest[1] == "documents":
-            return "documents"
+        if len(rest) == 2 and is_reference(rest[0]) and rest[1] in ("documents", "cv"):
+            return rest[1]
     prefix = SCREENS["interviews"][0] + "/"
     if path.startswith(prefix) and is_reference(path[len(prefix):]):
         return "interview_candidate"
@@ -159,12 +163,12 @@ def screen_for_path(path):
 
 
 def reference_from_path(path):
-    """The SQF reference in /hiring/applications/<reference>[/documents] or
-    /hiring/interviews/<reference>, or None."""
+    """The SQF reference in /hiring/applications/<reference>[/documents|/cv]
+    or /hiring/interviews/<reference>, or None."""
     screen = screen_for_path(path)
     if screen == "interview_candidate":
         return path.rstrip("/")[len(SCREENS["interviews"][0]) + 1:]
-    if screen not in ("applicant", "documents"):
+    if screen not in ("applicant", "documents", "cv"):
         return None
     return path.rstrip("/")[len(SCREENS["applications"][0]) + 1:].split("/")[0]
 

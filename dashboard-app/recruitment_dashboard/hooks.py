@@ -31,7 +31,7 @@ website_route_rules = [
 # "?v=<version>" makes browsers fetch the new file after each update instead of
 # reusing a saved copy (Frappe sends no Cache-Control for /assets files).
 # Kept equal to __version__ by a unit test (test_hiring_rules.py).
-web_include_css = ["/assets/recruitment_dashboard/hiring/login.css?v=0.3.13"]
+web_include_css = ["/assets/recruitment_dashboard/hiring/login.css?v=0.3.14"]
 
 # --- Documents (phase 3, checkpoint 4) ---------------------------------------
 
