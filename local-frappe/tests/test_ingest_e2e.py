@@ -325,8 +325,30 @@ def test_closed_job_opening():
            status == 200 and (body.get("message") or {}).get("status") == "created", f"HTTP {status}")
 
 
+TEST_ACCOUNTS = (f"fake.staff.{RUN}@example.test", f"fake.hr.{RUN}@example.test")
+
+
 def test_file_permission_hook():
     print("\n## Risk 1: File permission hook")
+    # The check needs two back-office ("System User") accounts. Remove them
+    # afterwards, whatever happens: only Administrator may stay in the back
+    # office (hardening review 2026-12-07), also when this runs on staging.
+    try:
+        _file_permission_checks()
+    finally:
+        left = site(
+            """
+for user in P['users']:
+    if frappe.db.exists('User', user):
+        frappe.delete_doc('User', user, ignore_permissions=True, force=True)
+result = [u for u in P['users'] if frappe.db.exists('User', u)]
+""",
+            users=list(TEST_ACCOUNTS),
+        )
+        record("the test's two back-office accounts are deleted afterwards", left == [], f"left={left}")
+
+
+def _file_permission_checks():
     rec, files = submission(ip="203.0.113.21")
     status, body = send(build(rec, files))
     if status != 200:
@@ -354,8 +376,8 @@ result = {
   'hr': {p: frappe.has_permission('File', p, doc=doc, user=P['hr']) for p in ('read', 'write')},
 }
 """,
-        ref=rec["reference"], staff=f"fake.staff.{RUN}@example.test", pw=staff_password,
-        hr=f"fake.hr.{RUN}@example.test", hrpw=hr_password,
+        ref=rec["reference"], staff=TEST_ACCOUNTS[0], pw=staff_password,
+        hr=TEST_ACCOUNTS[1], hrpw=hr_password,
     )
     record("setup: staff user is a Desk user without Job Applicant access",
            info["user_type"] == "System User" and not info["staff_can_read_applicant"])
@@ -382,8 +404,8 @@ result = {
         status, _reply = sign_in(post, user, password)
         return opener if status == 200 else None
 
-    opener = login(f"fake.staff.{RUN}@example.test", staff_password)
-    hr_opener = login(f"fake.hr.{RUN}@example.test", hr_password)
+    opener = login(TEST_ACCOUNTS[0], staff_password)
+    hr_opener = login(TEST_ACCOUNTS[1], hr_password)
     record("setup: staff and HR users can sign in", bool(opener and hr_opener))
     if not (opener and hr_opener):
         return

@@ -127,9 +127,9 @@ versions="$(in_backend env/bin/python -c '
 import frappe, erpnext, hrms, recruitment_dashboard as r
 print(frappe.__version__, erpnext.__version__, hrms.__version__, r.__version__)' 2>/dev/null)"
 set -- $versions
-check "Frappe version" "${1:-}" "15.128.0"
-check "ERPNext version" "${2:-}" "15.127.0"
-check "HRMS version" "${3:-}" "15.64.10"
+check "Frappe version" "${1:-}" "15.130.0"
+check "ERPNext version" "${2:-}" "15.128.0"
+check "HRMS version" "${3:-}" "15.64.11"
 # The image must run the app version in this checkout (dashboard-app).
 app_version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' ../dashboard-app/recruitment_dashboard/__init__.py)"
 check "recruitment_dashboard version matches dashboard-app" "${4:-}" "$app_version"

@@ -1,8 +1,8 @@
 # HR application-review system: design (as built)
 
 **Status: describes what was built in phases 1 to 3 and the follow-up work
-(PRs #1 to #21) plus the phase 4 checkpoint 1 fixes. Dashboard app 0.3.15,
-form plugin 0.5.4. Updated 2026-12-07.** Production is still NO-GO; see `docs/go_no_go.md`.
+(PRs #1 to #21) plus the phase 4 checkpoint 1 and 2 fixes. Dashboard app 0.3.15,
+form plugin 0.5.5. Updated 2026-12-07.** Production is still NO-GO; see `docs/go_no_go.md`.
 
 The detailed reports are the source for each part: `docs/application_form.md`
 and `docs/ingest_api.md` (form and delivery), `docs/phase3_checkpoint1_plan.md`
@@ -30,7 +30,7 @@ Frappe v15 + HRMS + our app "recruitment_dashboard" (dashboard-app/)
 Email (applicant emails, sign-in codes, interview invitations)
 ```
 
-Pinned versions: Frappe v15.128.0, ERPNext v15.127.0, HRMS v15.64.10 (see
+Pinned versions: Frappe v15.130.0, ERPNext v15.128.0, HRMS v15.64.11 (see
 `local-frappe/README.md`). Locally everything runs in Docker Compose:
 `local-wp/` (WordPress 6.8.5, PHP 8.0, 127.0.0.1:8080) and `local-frappe/`
 (site `hr.localhost`, 127.0.0.1:8090, fake mailbox Mailpit at 127.0.0.1:8025).

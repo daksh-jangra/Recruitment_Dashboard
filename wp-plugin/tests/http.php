@@ -21,6 +21,10 @@ t_ok( (bool) preg_match( '/^Cache-Control:.*no-cache/mi', $r['headers'] ), 'form
 t_ok( ! preg_match( '/<(input|select|textarea)[^>]+(name|id)="[^"]*aadhaar/i', $r['body'] ), 'no Aadhaar field anywhere in the form' );
 t_ok( false !== stripos( $r['body'], 'Do not upload your Aadhaar' ), 'applicants are told not to upload Aadhaar' );
 t_ok( false === stripos( $r['headers'], 'X-Powered-By' ), 'PHP version not disclosed in headers' );
+// Hardening review 2026-12-07: no other site may show the form in a frame.
+t_ok( (bool) preg_match( '/^X-Frame-Options:\s*SAMEORIGIN\s*$/mi', $r['headers'] ), 'form page may only be framed by this site (X-Frame-Options)' );
+t_ok( (bool) preg_match( "/^Content-Security-Policy:\s*frame-ancestors 'self'\s*$/mi", $r['headers'] ), 'form page may only be framed by this site (CSP frame-ancestors)' );
+t_ok( (bool) preg_match( '/^X-Content-Type-Options:\s*nosniff\s*$/mi', $r['headers'] ), 'form page tells browsers not to guess file types' );
 $second = load_form();
 t_ok( $second['token'] !== $form['token'], 'each page load gets a different token' );
 
@@ -55,6 +59,7 @@ t_ok( (bool) preg_match( '/<label for="sqf-talent_pool">[^<]*<\/label>/', $r['bo
 $bad_ctc = submit( fake_application( array( 'expected_ctc' => '6 LPA' ) ), standard_files() );
 t_eq( $bad_ctc['status'], 200, '"6 LPA" re-shows the form with an error' );
 t_ok( false !== strpos( $bad_ctc['body'], 'as a number in lakhs per year' ), 'the error explains the LPA format' );
+t_ok( (bool) preg_match( '/^X-Frame-Options:\s*SAMEORIGIN\s*$/mi', $bad_ctc['headers'] ), 'a submitted form with errors may only be framed by this site' );
 t_ok( (bool) preg_match( '/<label for="sqf-current_ctc">[^<]*<span class="sqf-req" data-req="employed"><span class="sqf-star" aria-hidden="true">\*<\/span><span class="sqf-sr">required<\/span>/', $bad_ctc['body'] ), 'current CTC shows a red asterisk when a job is marked current (F2)' );
 t_ok( (bool) preg_match( '/<title>Error: /', $bad_ctc['body'] ), 'page title starts with "Error:" when there are errors (F10)' );
 t_ok( ! preg_match( '/<title>(Error|Application submitted)/', $r['body'] ), 'plain form page title is unchanged (F10)' );

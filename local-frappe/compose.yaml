@@ -14,16 +14,16 @@
 # Versions are pinned here (reviewed in git). Secrets and ports come from the
 # gitignored .env (create it with ./init-env.sh). Build first with ./build.sh.
 #
-#   Frappe      v15.128.0   (frappe/base and frappe/build images, by digest)
-#   ERPNext     v15.127.0   (apps.json)
-#   HRMS        v15.64.10   (apps.json)
+#   Frappe      v15.130.0   (frappe/base and frappe/build images, by digest)
+#   ERPNext     v15.128.0   (apps.json)
+#   HRMS        v15.64.11   (apps.json)
 #   MariaDB     11.8.10     (by digest)
 #   Redis       8.6.8       (by digest)
 #   ClamAV      1.5.5       (by digest; virus scanning, phase 3 checkpoint 4)
 name: sqf-local-frappe
 
 x-app-image: &app_image
-  image: sqf-frappe-app:v15.128.0-local
+  image: sqf-frappe-app:v15.130.0-local
   # Built locally by ./build.sh; never pulled from a registry.
   pull_policy: never
   restart: unless-stopped
@@ -58,17 +58,17 @@ services:
   # exact digests below, so a moved tag cannot change what we build.
   frappe-layered:
     profiles: ["build"]
-    image: sqf-frappe-layered:v15.128.0
+    image: sqf-frappe-layered:v15.130.0
     pull_policy: never
     build:
       context: ./.build/frappe_docker
       dockerfile: images/layered/Containerfile
       args:
         FRAPPE_PATH: https://github.com/frappe/frappe
-        FRAPPE_BRANCH: v15.128.0
+        FRAPPE_BRANCH: v15.130.0
       additional_contexts:
-        - frappe/build:v15.128.0=docker-image://frappe/build@sha256:5b70f520b71d52e940a756ba84e8f7c8c7ff08d3b7b8b185b51a4cf2b67060c7
-        - frappe/base:v15.128.0=docker-image://frappe/base@sha256:44d2df5ad1486e8441a2b743cc249a72f33f71a299adf00d2a407428933906f4
+        - frappe/build:v15.130.0=docker-image://frappe/build@sha256:63bed232a22991265865756dadcd38357e32aaed0ac0de01fe70e0d9a910cf35
+        - frappe/base:v15.130.0=docker-image://frappe/base@sha256:76ead5f13d5e1d3b1e242d6423c74bb1b35d3e3acf0bad0002831d10ffbc6fad
       secrets: [apps_json]
 
   # Step 2: our app and libmagic on top of the layered image.
@@ -80,7 +80,7 @@ services:
       additional_contexts:
         - app=../dashboard-app
       args:
-        BASE_IMAGE: sqf-frappe-layered:v15.128.0
+        BASE_IMAGE: sqf-frappe-layered:v15.130.0
 
   # --- Runtime services ----------------------------------------------------
   configurator:
