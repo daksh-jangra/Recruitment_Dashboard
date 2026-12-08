@@ -16,3 +16,6 @@ __pycache__/
 
 # Single-file mockup copies made by design/bundle_mockups.py.
 design/standalone/
+
+# Fake UAT account passwords for the local stack (phase 4 checkpoint 3).
+local-frappe/uat-accounts.env

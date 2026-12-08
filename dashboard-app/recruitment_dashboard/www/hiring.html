@@ -55,6 +55,8 @@
     {% include "templates/hiring/audit.html" %}
     {%- elif screen == "settings" %}
     {% include "templates/hiring/settings.html" %}
+    {%- elif screen == "denied" %}
+    {% include "templates/hiring/denied.html" %}
     {%- else %}
     {% include "templates/hiring/placeholder.html" %}
     {%- endif %}

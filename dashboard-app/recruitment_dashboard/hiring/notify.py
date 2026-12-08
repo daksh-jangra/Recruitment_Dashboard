@@ -79,7 +79,7 @@ def sender():
 def footer_html():
     contact = escape_html(contact_address())
     return ("<p style='color:#555;font-size:13px'>Please do not reply to this email. If you have a question, "
-            f"write to <a href='mailto:{contact}'>{contact}</a> and quote your reference number. "
+            f"write to {contact} and quote your reference number. "
             "Please do not send personal documents by email.</p>"
             "<p style='color:#555;font-size:13px'>Sequoia HR</p>")
 

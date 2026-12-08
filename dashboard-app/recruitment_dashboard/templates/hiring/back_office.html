@@ -1,0 +1,22 @@
+<!doctype html>
+{#- Shown by hiring/guard.py when an HR account opens a page outside the HR
+    screen, such as the Frappe back office (HTTP 403). No address, method or
+    applicant data on it. -#}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Not available - Sequoia HR</title>
+<link rel="stylesheet" href="/assets/recruitment_dashboard/hiring/hr.css?v={{ asset_version | e }}">
+</head>
+<body>
+  <main style="max-width:520px;margin:12vh auto;padding:0 20px">
+    <section class="card">
+      <h1 style="margin-top:0">Not available</h1>
+      <p>This page is only for the system administrator. Everything you need is on the HR screen.</p>
+      <a class="btn btn-primary" href="{{ back_path | e }}">Go to Sequoia HR</a>
+    </section>
+  </main>
+</body>
+</html>

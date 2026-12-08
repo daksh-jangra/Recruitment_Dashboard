@@ -17,6 +17,7 @@ place: never the applicant's name, contact details or documents. Each person
 gets their own email and calendar file, so no one sees another's address.
 """
 
+import math
 import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -383,8 +384,9 @@ def decide(doc, decision, roles, reason=None, details=None, send_email=False):
         frappe.throw("Choose Select, Next round or Reject.", frappe.ValidationError)
     if not is_open(doc):
         frappe.throw("This interview has already been decided or cancelled.", frappe.ValidationError)
-    if getdate(doc.scheduled_on) > getdate(now_datetime()):
-        frappe.throw("Decide after the interview has taken place.", frappe.ValidationError)
+    # Agreed 2026-12-08: from the start time, not just the interview day.
+    if not has_started(doc):
+        frappe.throw("You can decide once the interview has started.", frappe.ValidationError)
     name = doc.job_applicant
     stage = stages.current_stage(name, lock=True)
     if stage not in rules.INTERVIEW_STAGES:
@@ -426,8 +428,7 @@ def feedback_given(doc, user):
 
 
 def can_give_feedback(doc, user):
-    return (is_live(doc) and user in panel(doc) and getdate(doc.scheduled_on) <= getdate(now_datetime())
-            and not feedback_given(doc, user))
+    return is_live(doc) and user in panel(doc) and has_started(doc) and not feedback_given(doc, user)
 
 
 def give_feedback(doc, user, ratings, result, comments):
@@ -435,8 +436,9 @@ def give_feedback(doc, user, ratings, result, comments):
         raise frappe.PermissionError("You are not on this interview's panel.")
     if not is_live(doc):
         frappe.throw("This interview has already been decided or cancelled.", frappe.ValidationError)
-    if getdate(doc.scheduled_on) > getdate(now_datetime()):
-        frappe.throw("You can send feedback on or after the interview day.", frappe.ValidationError)
+    # Agreed 2026-12-08: no scores before the interview has started.
+    if not has_started(doc):
+        frappe.throw(f"You can send feedback once the interview has started ({_hm(doc.from_time)}).", frappe.ValidationError)
     # Two quick sends (two tabs, a double click) must not both save
     # (review 2026-12-04): lock the interview, then check with a locking read,
     # which sees feedback the other request has just committed.
@@ -486,10 +488,25 @@ def give_feedback(doc, user, ratings, result, comments):
 def _feedback_rows(names):
     rows = frappe.get_all(FEEDBACK, filters={"interview": ["in", names or [""]], "docstatus": 1},
                           fields=["name", "interview", "interviewer", "result", "average_rating", "feedback"])
+    # Score out of 5 from the skill ratings themselves: HRMS keeps only two
+    # decimals of the average (0.73), which showed 4, 3, 4 as 3.6 instead of
+    # 3.7 (review 2026-12-08).
+    skills = frappe.get_all("Skill Assessment", filters={"parenttype": FEEDBACK, "parent": ["in", [r.name for r in rows] or [""]]},
+                            fields=["parent", "rating"])
+    ratings = {}
+    for skill in skills:
+        ratings.setdefault(skill.parent, []).append(skill.rating or 0)
     out = {}
     for r in rows:
+        given = ratings.get(r.name)
+        r.score = sum(given) / len(given) * 5 if given else (r.average_rating or 0) * 5
         out.setdefault(r.interview, []).append(r)
     return out
+
+
+def one_decimal(value):
+    """Round to one decimal, halves up (3.65 -> 3.7), as people expect."""
+    return math.floor(value * 10 + 0.5 + 1e-9) / 10
 
 
 def _tab(doc, given, now, stage=None):
@@ -508,7 +525,7 @@ def _tab(doc, given, now, stage=None):
 def row(doc, feedback, names, applicant_row, user=None, with_comments=False):
     given = feedback.get(doc.name, [])
     recommend = sum(1 for f in given if f.result == "Cleared")
-    average = round(sum(f.average_rating or 0 for f in given) / len(given) * 5, 1) if given else None
+    average = one_decimal(sum(f.score for f in given) / len(given)) if given else None
     now = now_datetime()
     out = {
         "interview": doc.name,
@@ -539,7 +556,7 @@ def row(doc, feedback, names, applicant_row, user=None, with_comments=False):
         out["can_give_feedback"] = can_give_feedback(doc, user)
     if with_comments:
         out["feedback"] = [{"by": names.get(f.interviewer) or "Former user", "result": f.result,
-                            "rating": round((f.average_rating or 0) * 5, 1), "comments": f.feedback or ""} for f in given]
+                            "rating": one_decimal(f.score), "comments": f.feedback or ""} for f in given]
     return out
 
 
@@ -620,8 +637,7 @@ def applicant_interviews(name, roles):
     rows = _rows(docs, user=frappe.session.user, with_comments=can_manage)
     for r, d in zip(rows, docs):
         r["can_change"] = can_manage and is_live(d)
-        r["can_decide"] = (rules.has_any(roles, rules.DECIDE_ROLES) and is_live(d)
-                           and getdate(d.scheduled_on) <= getdate(now_datetime()))
+        r["can_decide"] = rules.has_any(roles, rules.DECIDE_ROLES) and is_live(d) and has_started(d)
         if not can_manage:
             r.pop("panel", None)
     return rows

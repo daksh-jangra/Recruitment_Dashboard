@@ -357,7 +357,7 @@ final class SQF_Form {
 			echo '<p>Thank you. We have received your application for <strong>' . esc_html( $data['job_title'] ) . '</strong>.</p>';
 			echo '<p class="sqf-reference">Your reference number is <strong>' . esc_html( $data['reference'] ) . '</strong>. Please keep it for any questions about your application.</p>';
 			echo '<p>Submitted on ' . esc_html( $when->format( 'j F Y' ) ) . ' at ' . esc_html( $when->format( 'H:i' ) ) . ' IST.</p>';
-			echo '<p>Our HR team will review your application. If you are shortlisted, we will contact you using the email address or mobile number you provided.</p>';
+			echo '<p>Our HR team will review your application. If you are shortlisted, we will contact you by email.</p>';
 			echo '<p>Note down the reference number or take a screenshot now. This page can only be reopened for 30 minutes.</p>';
 		} else {
 			echo '<h2>This confirmation page has expired</h2>';
