@@ -1,0 +1,13 @@
+{#- An HR account opened a screen its role does not have (HTTP 403).
+    Replaces Frappe's "Not permitted" page, which offered "Login" to people
+    already signed in and no way back (review 2026-12-08). -#}
+    <div class="page-head">
+      <div>
+        <h1>Not available</h1>
+        <p>This page is not part of your role.</p>
+      </div>
+    </div>
+    <section class="card">
+      <p style="margin:0 0 12px">If you think you need it, ask HR to check your role.</p>
+      <a class="btn btn-primary" href="{{ back_path | e }}">Go to {{ back_label | e }}</a>
+    </section>

@@ -402,7 +402,7 @@
       document.getElementById("showing").textContent = "Showing " + from + "-" + to + " of " + data.total;
       document.getElementById("prev").disabled = data.page <= 1;
       document.getElementById("next").disabled = data.page >= data.page_count;
-      document.querySelector('[data-list="total"]').textContent = String(data.tabs.all);
+      document.querySelector('[data-list="total"]').textContent = data.tabs.all + (data.tabs.all === 1 ? " application" : " applications");
     }
 
     // Only the newest search may fill the list: a slow reply to an older
@@ -777,6 +777,13 @@
       "Offer sent": "Send the applicant the standard \"offer\" email (no salary or details; HR follows up)"
     };
 
+    // "+919000000101" is hard to read out; show "+91 90000 00101" (review 2026-12-08).
+    // Anything that is not an Indian mobile number is shown as stored.
+    function readablePhone(value) {
+      var m = /^\+91(\d{5})(\d{5})$/.exec(String(value || "").replace(/\s+/g, ""));
+      return m ? "+91 " + m[1] + " " + m[2] : value;
+    }
+
     function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
     // What a move does to open interviews (review 2026-12-04), shown before HR confirms.
@@ -983,7 +990,7 @@
         call("reveal_personal", { reference: reference }, "POST").then(function (p) {
           var address = [p.address_line1, p.address_line2, p.city, p.state, p.pin_code].filter(Boolean).join(", ");
           var dob = p.date_of_birth ? new Date(p.date_of_birth + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
-          var values = { date_of_birth: dob, phone_number: p.phone_number, father_husband_name: p.father_husband_name, address: address };
+          var values = { date_of_birth: dob, phone_number: readablePhone(p.phone_number), father_husband_name: p.father_husband_name, address: address };
           document.querySelectorAll("[data-p]").forEach(function (el) {
             el.textContent = text(values[el.getAttribute("data-p")]);
             el.classList.remove("masked");
@@ -1555,7 +1562,7 @@
                                         send_email: sendEmail ? "1" : "0" }, "POST").then(function () {
         if (decision === "next") {
           flash("Next round for " + row.applicant_name + ": choose the round and time.");
-          return load().then(function () { openSchedule(null, row.reference); });
+          return load().then(function () { openSchedule(null, row.reference, row.round); });
         }
         window.location.hash = "";
         flash(decision === "select" ? row.applicant_name + " is now Selected." : row.applicant_name + " has been rejected.");
@@ -1585,7 +1592,23 @@
       return (options.candidates || []).filter(function (c) { return c.reference === reference; })[0];
     }
 
-    function openSchedule(row, reference) {
+    // A start time HR can actually book today: the next half hour at least 15
+    // minutes away (review 2026-12-08: the fixed 11:00 was often already past).
+    function pad2(n) { return (n < 10 ? "0" : "") + n; }
+    function suggestTimes() {
+      if (el("sch-date").value !== options.today) return;
+      var now = new Date();
+      var mins = now.getHours() * 60 + now.getMinutes() + 15;
+      mins = Math.ceil(mins / 30) * 30;
+      var startNow = el("sch-start").value.split(":");
+      if (Number(startNow[0]) * 60 + Number(startNow[1]) > now.getHours() * 60 + now.getMinutes()) return;
+      if (mins + 45 > 23 * 60 + 59) return;  // too late today: HR picks another day
+      el("sch-start").value = pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60);
+      var end = mins + 45;
+      el("sch-end").value = pad2(Math.floor(end / 60)) + ":" + pad2(end % 60);
+    }
+
+    function openSchedule(row, reference, afterRound) {
       editing = row;
       var ready = options ? Promise.resolve() : call("schedule_options").then(function (o) {
         options = o;
@@ -1617,6 +1640,7 @@
           panel.appendChild(label);
         });
         el("sch-date").min = o.today;
+        el("sch-date").addEventListener("change", suggestTimes);
       });
       return ready.then(function () {
         el("sch-error").textContent = "";
@@ -1639,8 +1663,11 @@
         } else {
           el("sch-cand").value = reference && candidateFor(reference) ? reference : "";
           var c = candidateFor(el("sch-cand").value);
-          fillRounds(c ? c.rounds : []);
+          var rounds = c ? c.rounds : [];
+          var next = afterRound ? rounds[rounds.indexOf(afterRound) + 1] : null;
+          fillRounds(rounds, next || null);
           if (!el("sch-date").value) el("sch-date").value = options.today;
+          suggestTimes();
           el("sch-panel").querySelectorAll("input").forEach(function (b) { b.checked = false; });
         }
         window.location.hash = "schedule";
@@ -1775,7 +1802,7 @@
       if (iv.status === "Cancelled") { q("state").textContent = "This interview was cancelled."; form.remove(); return node; }
       if (iv.decided) { q("state").textContent = "HR has already decided this round."; form.remove(); return node; }
       if (!iv.can_give_feedback) {
-        q("state").textContent = d.is_hr && iv.interviewers.length === 0 ? "" : "You can send feedback on or after the interview day (" + day + ").";
+        q("state").textContent = d.is_hr && iv.interviewers.length === 0 ? "" : "You can send feedback once the interview has started (" + day + ", " + iv.start + ").";
         form.remove();
         return node;
       }
@@ -1940,7 +1967,7 @@
       });
       body.setAttribute("aria-busy", "false");
       document.getElementById("audit-none").hidden = data.rows.length > 0;
-      document.getElementById("audit-total").textContent = String(data.total);
+      document.getElementById("audit-total").textContent = data.total + (data.total === 1 ? " entry" : " entries");
       var from = data.total ? (data.page - 1) * data.page_size + 1 : 0;
       var to = Math.min(data.total, data.page * data.page_size);
       document.getElementById("audit-showing").textContent = "Showing " + from + "-" + to + " of " + data.total;

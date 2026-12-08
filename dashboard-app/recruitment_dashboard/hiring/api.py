@@ -589,7 +589,7 @@ def get_interview_candidate(reference=None):
 
 @frappe.whitelist(methods=["POST"])
 def give_feedback(interview=None, ratings=None, result=None, comments=None):
-    """Feedback from a panel member: once, on or after the interview day."""
+    """Feedback from a panel member: once, from the interview's start time."""
     from recruitment_dashboard.hiring import interviews
 
     require_screen("interviews")

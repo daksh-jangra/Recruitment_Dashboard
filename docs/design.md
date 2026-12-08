@@ -1,8 +1,8 @@
 # HR application-review system: design (as built)
 
 **Status: describes what was built in phases 1 to 3 and the follow-up work
-(PRs #1 to #21) plus the phase 4 checkpoint 1 and 2 fixes. Dashboard app 0.3.15,
-form plugin 0.5.5. Updated 2026-12-07.** Production is still NO-GO; see `docs/go_no_go.md`.
+(PRs #1 to #21) plus the phase 4 checkpoint 1 to 3 fixes. Dashboard app 0.3.16,
+form plugin 0.5.6. Updated 2026-12-08.** Production is still NO-GO; see `docs/go_no_go.md`.
 
 The detailed reports are the source for each part: `docs/application_form.md`
 and `docs/ingest_api.md` (form and delivery), `docs/phase3_checkpoint1_plan.md`
@@ -157,9 +157,11 @@ Round, type, date and time (a start time that has already passed is
 refused), panel, place. Each panel member gets one email
 with a calendar file; reminders 1 day and 1 hour before (one reminder if
 under an hour away). Feedback: 1 to 5 per skill, recommend or not, comments,
-once. Panel members see each other's feedback on their own interviews; HR Admin
-and HR Manager on a panel get a "Give feedback" button like the Interviewer. After
-the interview: Select, Next round or Reject.
+once, and only from the interview's start time. Panel members see each other's
+feedback on their own interviews; HR Admin and HR Manager on a panel get a
+"Give feedback" button like the Interviewer. Once the interview has started:
+Select, Next round or Reject (agreed 2026-12-08: neither feedback nor a
+decision before the start time).
 
 ### Documents and the application record
 

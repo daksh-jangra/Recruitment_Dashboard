@@ -14,7 +14,7 @@ and not the screen:
   - the interviewer: sees only their own candidates, without contact details,
     salary, Class X, notes or photo, and only for 30 days after the last
     interview; opens the CV and certificates only;
-  - feedback: panel members only, on or after the interview day, once;
+  - feedback: panel members only, from the start time, once;
   - decisions: Select, Next round, Reject (HR Admin and HR Manager);
   - our reminders, sent once each.
 
@@ -473,6 +473,13 @@ def test_feedback(b, refs, ctx):
     record("Auditor: refused", s == 403, s)
     s, _m = post(b[INTERVIEWER], "give_feedback", dict(good, interview=ctx["tomorrow_iv"], ratings=json.dumps({"Subject knowledge": 4, "Attitude": 4, "Communication": 4})))
     record("before the interview day: refused", s == 417, s)
+    # Agreed 2026-12-08: not even on the day, before the start time (23:00).
+    s, _m = post(b[INTERVIEWER], "give_feedback", dict(good, interview=ctx["today_iv"]))
+    record("on the day but before the start time: refused", s == 417, s)
+    s, d, _ = get_json(b[INTERVIEWER], "get_interview_candidate", {"reference": refs["a"]})
+    mine = [r for r in (d or {}).get("interviews", []) if r["interview"] == ctx["today_iv"]]
+    record("…and the feedback form is not offered yet", mine and mine[0].get("can_give_feedback") is False, mine and mine[0].get("can_give_feedback"))
+    place(ctx["today_iv"], -15, length=40)  # the interview started 15 minutes ago
     bad = {
         "missing a rating": {"ratings": json.dumps({"Subject knowledge": 4, "Teaching": 5})},
         "rating 6": {"ratings": json.dumps({"Subject knowledge": 6, "Teaching": 5, "Communication": 4})},
@@ -632,6 +639,13 @@ def test_decisions(b, refs, ctx):
     s, m = post(b[MANAGER], "schedule_interview", form(a, round="Panel", start="23:20", end="23:30", send_invite="0"))
     record("next round scheduled (Panel again after the cancelled one)", s == 200, (s, m))
     iv2 = (m or {}).get("interview")
+    s, _m = post(b[MANAGER], "decide_interview", {"interview": iv2, "decision": "reject"})
+    record("deciding before the start time: refused", s == 417, s)
+    row, _o = row_for(b, a, iv2)
+    record("…and the applicant page does not offer it", row.get("can_decide") is False, row.get("can_decide"))
+    place(iv2, -10)
+    row, _o = row_for(b, a, iv2)
+    record("once started, the applicant page offers the decision", row.get("can_decide") is True, row.get("can_decide"))
     s, _m = post(b[MANAGER], "decide_interview", {"interview": iv2, "decision": "reject", "reason": "Other"})
     record("reject with reason Other and no details: refused", s == 417, s)
     d = db("result = frappe.db.get_value('Interview', P['i'], ['status', 'docstatus'], as_dict=True)", i=iv2)
@@ -647,6 +661,7 @@ def test_decisions(b, refs, ctx):
     # B: select after the interview; an open interview is cancelled when B is rejected later.
     s, m = post(b[ADMIN], "schedule_interview", form(bref, start="23:30", end="23:40", interviewers=json.dumps([USERS[INTERVIEWER]]), send_invite="0"))
     ivb = (m or {}).get("interview")
+    place(ivb, -10)
     s, _m = post(b[ADMIN], "decide_interview", {"interview": ivb, "decision": "select"})
     record("Select: candidate moves Interview → Selected", s == 200 and stage_of(bref)["hr_stage"] == "Selected", (s, stage_of(bref)))
     s, m = post(b[ADMIN], "schedule_interview", form(bref, round="Panel", date=ctx["tomorrow"], send_invite="0"))

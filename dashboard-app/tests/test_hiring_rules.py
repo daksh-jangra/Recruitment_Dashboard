@@ -209,6 +209,8 @@ class HooksAndFilesTests(unittest.TestCase):
         version = init.split('"')[1]
         self.assertEqual(self.hooks["web_include_css"],
                          [f"/assets/recruitment_dashboard/hiring/login.css?v={version}"])
+        self.assertEqual(self.hooks["web_include_js"],
+                         [f"/assets/recruitment_dashboard/hiring/login.js?v={version}"])
 
     def test_guard_and_role_setup_are_hooked(self):
         self.assertIn("recruitment_dashboard.hiring.guard.before_request", self.hooks["before_request"])
