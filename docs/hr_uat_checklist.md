@@ -82,7 +82,7 @@ decided). Those steps say so.
 |---|---|---|---|---|
 | E1 | Open the new applicant from step B2. | The stage changes from **New** to **Under review** by itself, and the History says who opened it. | | |
 | E2 | Look at the page. | Sections: Candidate, Qualifications, Experience, Salary and notice period, Documents, Declaration, Notes, History. Phone, email and address are hidden. | | |
-| E3 | Press **Reveal**, then **Show details**. | Date of birth, mobile, father's or husband's name and address appear. The History shows "Personal details revealed" with your name. | | |
+| E3 | Look at **Personal details** on the applicant page. | Date of birth, mobile, father's or husband's name and address show straight away (no Reveal button). The History shows "Personal details viewed" with your name, once per day however often you open the page. | | |
 | E4 | Open the CV under **Documents**. | The file opens inside the HR screen, with a list of the other documents on the left and a **Download** button. The History shows "Document opened". | | |
 | E5 | Open the **Application record** (PDF). | A short A4 summary (one or two pages) with date of birth, mobile and address masked. | | |
 | E6 | Press **Standard CV**, then **Print or save as PDF**. | A clean CV in the school's format: experience, education, CTET and B.Ed., salary. It shows initials, not the photo (on purpose). The print window opens. | | |
@@ -126,7 +126,7 @@ decided). Those steps say so.
 | H2 | As **Manager**, open a rejected applicant. | **No Undo rejection** button (only HR Admin can undo). | | |
 | H3 | As **Interviewer**, look at the menu. | **Interviews only**. Only their own candidates. | | |
 | H4 | As **Interviewer**, type the Applications address by hand. | A "Not available" page with a "Go to My interviews" button. | | |
-| H5 | As **Auditor**, open an applicant. | No Reveal, no salary, no stage buttons. Uploaded documents are listed but cannot be opened; only the masked application record opens. | | |
+| H5 | As **Auditor**, open an applicant. | No personal details, no salary, no stage buttons. Uploaded documents are listed but cannot be opened; only the masked application record opens. | | |
 | H6 | As **Auditor**, open the Standard CV. | No salary on it. | | |
 | H7 | As any HR account, go to the back office address (`/app`). | A "Not available" page saying it is only for the system administrator, with a "Go to Sequoia HR" link. | | |
 
@@ -134,7 +134,7 @@ decided). Those steps say so.
 
 | # | Do this | You should see | Pass / Fail | Notes |
 |---|---|---|---|---|
-| I1 | As **Admin**, open **Audit log**. | Sign-ins, reveals, document views, stage moves, notes, interviews and emails from the steps above. Applicants appear by reference number only. | | |
+| I1 | As **Admin**, open **Audit log**. | Sign-ins, personal details viewed, document views, stage moves, notes, interviews and emails from the steps above. Applicants appear by reference number only. | | |
 | I2 | Filter by **Person**, **Action**, **Reference** and dates. | The list narrows. | | |
 | I3 | Look for a way to change or delete an entry. | There is none. | | |
 

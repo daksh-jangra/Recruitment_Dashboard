@@ -156,8 +156,8 @@ def test_nightly(b):
     # Things an application collects while HR works on it.
     s, _m = post(b[ADMIN], "add_note", {"reference": a, "note": "Fake note " + RUN})
     record("setup: a note on application A", s == 200, s)
-    s, _m = post(b[ADMIN], "reveal_personal", {"reference": a})
-    record("setup: personal details revealed once (history with IP)", s == 200, s)
+    s, _m = post(b[ADMIN], "view_personal", {"reference": a})
+    record("setup: personal details viewed once (history with IP)", s == 200, s)
     s, _m = post(b[ADMIN], "regenerate_record", {"reference": c})
     record("setup: an application record PDF for C", s == 200, s)
     extras = {k: site(ADD_EXTRAS, r=ref, u="hr.interviewer@example.test", run=RUN) for k, ref in (("a", a), ("c", c))}
@@ -242,7 +242,7 @@ def test_nightly(b):
     s, audit = get_json(b[ADMIN], "list_audit", {"reference": a})[:2]
     actions = [r["action"] for r in (audit or {}).get("rows", [])]
     record("audit log still lists A's history by reference", s == 200 and "Note added" in actions
-           and "Personal details revealed" in actions and "Application deleted" in actions, actions)
+           and "Personal details viewed" in actions and "Application deleted" in actions, actions)
     who = [r["who"] for r in (audit or {}).get("rows", []) if r["action"] == "Application deleted"]
     record("audit log shows the deletion as done by 'Automatic clean-out'", who == ["Automatic clean-out"], who)
     s, audit = get_json(b[ADMIN], "list_audit", {"kind": "deleted"})[:2]

@@ -2,7 +2,7 @@
 
 **Status: describes what was built in phases 1 to 3 and the follow-up work
 (PRs #1 to #25) plus the phase 4 checkpoint 1 to 3 fixes and the compact form
-layout of 2026-12-09. Dashboard app 0.3.17, form plugin 0.6.0. Updated
+layout and the first dashboard changes of 2026-12-09. Dashboard app 0.3.18, form plugin 0.6.0. Updated
 2026-12-09.** Production is still NO-GO; see `docs/go_no_go.md`.
 
 The detailed reports are the source for each part: `docs/application_form.md`
@@ -131,7 +131,7 @@ Administrator; every HR role is refused there on the server.
 | | HR Admin (HR) | HR Manager (Boss, admin manager) | Interviewer | Auditor |
 |---|---|---|---|---|
 | Menu | Home, Applications, Interviews, Audit log, Settings | Home, Applications, Interviews, Audit log | Interviews | Home, Applications, Audit log |
-| Personal details | After Reveal | After Reveal | No | No |
+| Personal details | Yes (view recorded) | Yes (view recorded) | No | No |
 | Salary | Yes | Yes | No | No |
 | Stage buttons | Yes | Yes | No | No |
 | Undo a rejection | Yes | No | No | No |
@@ -148,10 +148,14 @@ Administrator; every HR role is refused there on the server.
 - **Applications**: stage tabs with counts, search, filters (post, teaching
   qualifications, experience, date applied, talent pool), sorting, 25 per
   page, up to 20 personal saved filters.
-- **Applicant page**: candidate, personal details behind **Reveal** (each
-  reveal recorded; 20 per person per 10 minutes), qualifications, experience,
+- **Applicant page**: candidate, personal details (shown straight away to HR
+  Admin and HR Manager since 2026-12-09, no Reveal button; "Personal details
+  viewed" recorded once per person, applicant and day, with the IP address;
+  no limit), qualifications, experience,
   salary, documents, declaration, notes, history, "Also applied for", stage
   buttons, **Standard CV** button and **Previous / Next** through the list.
+  Stage buttons, and Select / Next round / Reject on the Interviews page, all
+  share the plain style of "On hold" (2026-12-09).
 - **Standard CV** (`/hiring/applications/<reference>/cv`): one printable page
   with experience, education, CTET, B.Ed. and salary (no salary for the
   Auditor).
@@ -225,7 +229,7 @@ never personal details or the rejection reason.
   switched off by hand** (`allow_consecutive_login_attempts = 0`); the app
   turns it back on at every migrate.
 - Signed out after 8 hours. Sign-in records kept 2 years.
-- The audit log records sign-ins, failures, lock-outs, stage moves, reveals,
+- The audit log records sign-ins, failures, lock-outs, stage moves, personal details viewed,
   document views, notes, interviews, emails and deletions. Applicants appear
   by reference number only. Nobody can change or delete an entry.
 
@@ -268,7 +272,7 @@ the screen.
    `python3 local-frappe/tests/test_ingest_e2e.py`.
 5. **Roles.** `python3 local-frappe/tests/test_hiring_access.py`: each role
    reaches only its own screens; Desk refused for HR roles.
-6. **Applications list, applicant page, Reveal, Standard CV, Previous /
+6. **Applications list, applicant page, personal details, Standard CV, Previous /
    Next.** `python3 local-frappe/tests/test_hiring_applications.py`.
 7. **Documents, virus scan, record PDF and new version.**
    `python3 local-frappe/tests/test_hiring_documents.py`.
@@ -285,7 +289,7 @@ the screen.
 11. **By hand, one walk-through on the screen.** Apply on
     http://127.0.0.1:8080 with fake data and a few proofs; sign in to
     http://127.0.0.1:8090/hiring as HR Admin with the code from Mailpit; find
-    the application; Reveal; open a document and the record PDF; open the
+    the application (personal details show); open a document and the record PDF; open the
     Standard CV and Print; Shortlist (email ticked); schedule an interview;
     give feedback as the Interviewer; Select; Offer sent; Joined. Check each
     applicant email in Mailpit, and the audit log.

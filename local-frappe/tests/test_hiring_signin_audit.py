@@ -258,13 +258,16 @@ def test_audit_access(b):
 def test_audit_content(b):
     print("\n## What the audit log records")
     admin = b[ADMIN]
-    # A reveal on a fake applicant, then look for it.
+    # Personal details viewed on a fake applicant, then look for it.
     ref, name = site("""r = frappe.db.sql("select reference_number, applicant_name from `tabJob Applicant` where email_id like 'seed.%%@example.test' order by name limit 1")[0]
 result = list(r)""")
-    s, _m = post(admin, "reveal_personal", {"reference": ref})
+    site("""frappe.db.delete('Hiring Event', {'event': 'Personal details viewed', 'applicant': frappe.db.get_value('Job Applicant', {'reference_number': P['r']}), 'user': P['u']})
+frappe.db.commit()
+result = True""", r=ref, u=USERS[ADMIN])
+    s, _m = post(admin, "view_personal", {"reference": ref})
     s, m = audit(admin, reference=ref, kind="reveal")
     rows = (m or {}).get("rows", [])
-    record("a reveal appears with person, reference and IP address",
+    record("a 'Personal details viewed' line appears with person, reference and IP address",
            s == 200 and rows and rows[0]["who"] == "Anil Gupta (fake)" and rows[0]["reference"] == ref and rows[0]["ip"],
            rows[:1])
     s, _m = post(admin, "add_note", {"reference": ref, "note": "Audit test note (fake)"})

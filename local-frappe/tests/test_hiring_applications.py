@@ -11,7 +11,8 @@ server and not the screen:
   - the applicant page sends each role only its sections: the Auditor never
     receives salary or personal details; nothing personal is sent before
     Reveal;
-  - Reveal works only for HR Admin and HR Manager and records every reveal
+  - Personal details load only for HR Admin and HR Manager; the view is
+    recorded once per person, applicant and day (Reveal button gone 2026-12-09)
     (user, applicant, IP address); a wrong anti-forgery token is refused;
   - notes: only HR Admin and HR Manager can add them; empty, too long and
     phone-number-like notes are refused;
@@ -275,7 +276,7 @@ def test_applicant(role, b, snap, refs):
     present = {s for s in FULL_SECTIONS if s in d}
     record(f"{label}: sends no data for other sections", present == SECTIONS[role], str(sorted(present ^ SECTIONS[role])))
     leaked = [k for k in PERSONAL if other.get(k) and str(other[k]) in body]
-    record(f"{label}: no personal details in the reply before Reveal", not leaked, str(leaked))
+    record(f"{label}: the main applicant reply carries no personal details (they come from view_personal)", not leaked, str(leaked))
     if role == AUDITOR:
         record("Auditor: no salary values in the reply",
                '"current_ctc_lpa"' not in body and '"expected_ctc_lpa"' not in body and "salary" not in d)
@@ -311,36 +312,41 @@ def test_reveal_and_notes(role, b, snap, refs):
     label = role.replace("Hiring ", "")
     ref = refs["seed.02@example.test"]
     row = next(r for r in snap["rows"] if r["reference_number"] == ref)
-    count_before = site("result = frappe.db.count('Hiring Event', {'event': 'Personal details revealed', 'applicant': P['n']})", n=row["name"])
-    st, _d = post(b, "reveal_personal", {"reference": ref}, csrf="wrong")
-    record(f"{label}: Reveal with a wrong anti-forgery token is refused (400)", st == 400, str(st))
-    st, d = post(b, "reveal_personal", {"reference": ref})
+    # Start the day afresh for this person and applicant (fake data only).
+    site("""frappe.db.delete('Hiring Event', {'event': 'Personal details viewed', 'applicant': P['n'], 'user': P['u']})
+frappe.db.commit()
+result = True""", n=row["name"], u=ACCOUNTS.get(role, ""))
+    st, _d = post(b, "view_personal", {"reference": ref}, csrf="wrong")
+    record(f"{label}: personal details with a wrong anti-forgery token are refused (400)", st == 400, str(st))
+    st, d = post(b, "view_personal", {"reference": ref})
+    st2, d2 = post(b, "view_personal", {"reference": ref})
     after = site("""
-rows = frappe.get_all('Hiring Event', filters={'event': 'Personal details revealed', 'applicant': P['n']},
+rows = frappe.get_all('Hiring Event', filters={'event': 'Personal details viewed', 'applicant': P['n']},
                       fields=['user', 'ip_address'], order_by='creation desc')
-result = {'count': len(rows), 'last': rows[0] if rows else None}
-""", n=row["name"])
+result = {'count': len([r for r in rows if r.user == P['u']]), 'last': rows[0] if rows else None}
+""", n=row["name"], u=ACCOUNTS.get(role, ""))
     if role in (ADMIN, MANAGER):
         ok = st == 200 and d["phone_number"] == row["phone_number"] and d["date_of_birth"] == str(row["date_of_birth"])
-        record(f"{label}: Reveal shows the personal details from the database", ok, str(st))
-        record(f"{label}: the reveal is recorded once, with the user and an IP address",
-               after["count"] == count_before + 1 and after["last"]["user"] == ACCOUNTS[role] and bool(after["last"]["ip_address"]),
+        record(f"{label}: the page gets the personal details from the database", ok, str(st))
+        record(f"{label}: the view is recorded once a day, with the user and an IP address",
+               after["count"] == 1 and after["last"]["user"] == ACCOUNTS[role] and bool(after["last"]["ip_address"])
+               and d.get("recorded") is True and st2 == 200 and d2.get("recorded") is False,
                str(after))
         st, _d = post(b, "add_note", {"reference": ref, "note": f"Fake test note by {label}. <b>not bold</b>"})
         record(f"{label}: can add a note", st == 200, str(st))
         _s, view, _ = get_json(b, "get_applicant", {"reference": ref})
         texts = [n["note"] for n in view["notes"]]
         record(f"{label}: the note is shown, as plain text", f"Fake test note by {label}. <b>not bold</b>" in texts)
-        record(f"{label}: the history records 'Note added' and the reveal",
-               {"Note added", "Personal details revealed"} <= {h["event"] for h in view["history"]})
+        record(f"{label}: the history records 'Note added' and the view",
+               {"Note added", "Personal details viewed"} <= {h["event"] for h in view["history"]})
         record(f"{label}: the history shows no IP addresses", "ip_address" not in json.dumps(view["history"]))
         for desc, note in (("empty note", "   "), ("note over 2000 characters", "x" * 2001),
                            ("note with a phone number", "Call her on 98765 43210 tomorrow")):
             st, _d = post(b, "add_note", {"reference": ref, "note": note})
             record(f"{label}: {desc} is refused (417)", st == 417, str(st))
     else:
-        record(f"{label}: Reveal is refused (403)", st == 403, str(st))
-        record(f"{label}: a refused Reveal records nothing", after["count"] == count_before, str(after))
+        record(f"{label}: personal details are refused (403)", st == 403 and st2 == 403, str(st))
+        record(f"{label}: a refused request records nothing", after["count"] == 0, str(after))
         st, _d = post(b, "add_note", {"reference": ref, "note": "Fake note"})
         record(f"{label}: adding a note is refused (403)", st == 403, str(st))
 
@@ -460,7 +466,7 @@ def test_refused(refs):
     print("\n## Interviewer, no-role user and signed-out visitor")
     ref = refs["seed.01@example.test"]
     calls = (("GET", "list_applications", {}), ("GET", "get_applicant", {"reference": ref}),
-             ("POST", "mark_opened", {"reference": ref}), ("POST", "reveal_personal", {"reference": ref}),
+             ("POST", "mark_opened", {"reference": ref}), ("POST", "view_personal", {"reference": ref}),
              ("POST", "add_note", {"reference": ref, "note": "x"}),
              ("GET", "list_neighbours", {"reference": ref, "stage": "all"}))
     interviewer = signed_in(INTERVIEWER)

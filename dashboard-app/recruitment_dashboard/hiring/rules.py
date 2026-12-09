@@ -216,7 +216,7 @@ APPLICANT_SECTIONS = {
                         "declaration", "notes", "history"}),
 }
 
-# Personal details: never in lists; shown only after Reveal (recorded).
+# Personal details: never in lists; shown on the applicant page to HR Admin and Manager (recorded).
 PERSONAL_FIELDS = ("date_of_birth", "phone_number", "father_husband_name",
                    "address_line1", "address_line2", "city", "state", "pin_code")
 REVEAL_ROLES = frozenset({ADMIN, MANAGER})
@@ -388,7 +388,7 @@ def check_filter_label(label):
 AUDIT_KINDS = {
     "sign_in": ("Signed in", "Signed out", "Sign-in failed", "Account locked"),
     "stage": ("Stage changed",),
-    "reveal": ("Personal details revealed",),
+    "reveal": ("Personal details viewed", "Personal details revealed"),  # "revealed": before 2026-12-09
     "documents": ("Document opened", "Document downloaded", "Application record opened",
                   "Application record created", "Document held by virus scan"),
     "notes": ("Note added",),
@@ -398,7 +398,7 @@ AUDIT_KINDS = {
     "deleted": ("Application deleted",),
 }
 AUDIT_KIND_LABELS = {
-    "sign_in": "Sign-in", "stage": "Stage changes", "reveal": "Personal details revealed",
+    "sign_in": "Sign-in", "stage": "Stage changes", "reveal": "Personal details viewed",
     "documents": "Documents", "notes": "Notes", "interviews": "Interviews", "emails": "Emails and duplicates",
     "deleted": "Deleted applications",
 }

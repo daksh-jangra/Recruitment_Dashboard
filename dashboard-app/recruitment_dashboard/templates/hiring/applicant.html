@@ -44,19 +44,19 @@
             <dt>Talent pool</dt><dd data-a="talent_text"></dd>
           </dl>
           <!-- Personal details: only HR Admin and HR Manager get this box.
-               Values come only from reveal_personal, which records every reveal. -->
+               Values come only from view_personal, which records the view. -->
           <div class="sensitive" id="personal" data-section="personal" aria-labelledby="h-sens">
             <div class="sensitive-head">
               <span class="lock" id="h-sens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Personal details</span>
-              <a class="btn btn-sm" href="#reveal" id="reveal-open">Reveal</a>
             </div>
             <dl class="kv">
-              <dt>Date of birth</dt><dd class="masked" data-p="date_of_birth">•• / •• / ••••</dd>
-              <dt>Mobile</dt><dd class="masked" data-p="phone_number">+91 ••••• •••••</dd>
-              <dt>Father's / Husband's name</dt><dd class="masked" data-p="father_husband_name">••••••••</dd>
-              <dt>Address</dt><dd class="masked" data-p="address">••••••••</dd>
+              <dt>Date of birth</dt><dd class="masked" data-p="date_of_birth">Loading…</dd>
+              <dt>Mobile</dt><dd class="masked" data-p="phone_number">Loading…</dd>
+              <dt>Father's / Husband's name</dt><dd class="masked" data-p="father_husband_name">Loading…</dd>
+              <dt>Address</dt><dd class="masked" data-p="address">Loading…</dd>
             </dl>
-            <p class="small muted" style="margin:8px 0 0" id="reveal-note">Reveal is recorded with your name, the time and your IP address.</p>
+            <p class="small" style="margin:8px 0 0;color:var(--accent-text)" id="personal-error" role="alert"></p>
+            <p class="small muted" style="margin:8px 0 0">Opening this page is recorded with your name, the time and your IP address.</p>
           </div>
         </section>
 
@@ -158,17 +158,6 @@
     </div>
     </div>
 
-<div class="modal" id="reveal" role="dialog" aria-modal="true" aria-labelledby="rev-title">
-  <div class="dialog">
-    <div class="dialog-head"><h2 id="rev-title">Show personal details?</h2><a class="close" href="#" aria-label="Close">×</a></div>
-    <div class="dialog-body">
-      <p>Date of birth, mobile, father's/husband's name and address will be shown for this applicant.</p>
-      <p class="small muted">This is recorded: your name, the time, this applicant's reference and your IP address. The details hide again when you leave the page.</p>
-      <p class="small" id="reveal-error" style="color:var(--accent-text)" role="alert"></p>
-    </div>
-    <div class="dialog-foot"><a class="btn" href="#">Cancel</a><button type="button" class="btn btn-primary" id="reveal-confirm">Show details</button></div>
-  </div>
-</div>
 
 <!-- Dialog: move to a stage (Under review, Shortlist, Select, Offer sent, Joined, back from On hold) -->
 <div class="modal" id="move" role="dialog" aria-modal="true" aria-labelledby="mv-title">
