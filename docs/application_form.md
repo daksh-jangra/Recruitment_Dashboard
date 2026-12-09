@@ -1,5 +1,11 @@
 # Careers application form specification
 
+> **Changed 2026-12-09 (manager's compact layout, plugin 0.6.0).** Where this
+> document disagrees, the summary in `docs/design.md` ("Compact layout")
+> wins: Subjects, Post held, Expected CTC and the typed declaration name were
+> removed; Father's / Husband's name is optional; qualifications and work
+> experience are tables with "+ Add" rows; the form uses the full page width.
+
 **Status: Approved (checkpoint 1, 2026-12-01).** Open questions marked
 **[Decide]** (section 16) use the proposed defaults in this document until HR
 answers them; any answer that changes a field is recorded here before the

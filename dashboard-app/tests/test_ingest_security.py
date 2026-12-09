@@ -219,7 +219,8 @@ class PayloadTests(unittest.TestCase):
 
     def test_employment_values(self):
         for employment in (
-            {},
+            [],
+            {"other": 1},
             {"expected_ctc_lpa": True},
             {"expected_ctc_lpa": 6.555},
             {"expected_ctc_lpa": 1000.01},
@@ -232,6 +233,24 @@ class PayloadTests(unittest.TestCase):
         record, _ = fresh()
         record["employment"] = {"current_ctc_lpa": 4, "expected_ctc_lpa": 6.0, "notice_period": "30 days"}
         self.assertEqual(validate_payload(record, now=NOW)["employment"]["current_ctc_lpa"], 4.0)
+
+    def test_form_of_2026_12_09_is_accepted(self):
+        # Expected CTC, "Post held" and the father's / husband's name being
+        # required all went on 2026-12-09; files from the earlier form still import.
+        record, _ = fake_submission(now=NOW, seed=9, proofs=True)
+        record["form_version"] = "form-spec-2026-12-09"
+        record["employment"] = {}
+        record["father_husband_name"] = ""
+        for row in record["experience"]:
+            row["post_held"] = ""
+        result = validate_payload(record, now=NOW)
+        self.assertEqual(result["employment"], {"current_ctc_lpa": None, "expected_ctc_lpa": None, "notice_period": None})
+        self.assertEqual(result["father_husband_name"], "")
+        self.assertTrue(all(row["post_held"] == "" for row in result["experience"]))
+        record["employment"] = {"current_ctc_lpa": 4.5, "notice_period": "30 days"}
+        self.assertEqual(validate_payload(record, now=NOW)["employment"]["expected_ctc_lpa"], None)
+        record["father_husband_name"] = " "
+        self.assertRejected(record, "invalid:father_husband_name")
 
     def test_format_months_matches_the_plugin(self):
         self.assertEqual(format_months(1), "1 month")

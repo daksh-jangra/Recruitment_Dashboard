@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class SQF_Config {
 
-	const FORM_VERSION        = 'form-spec-2026-12-03';
+	const FORM_VERSION        = 'form-spec-2026-12-09';
 	const DECLARATION_VERSION = 'decl-2026-12-v1';
 
 	const DECLARATION_TEXT = 'I declare that the information I have given in this application and the documents I have uploaded are true, complete, and correct to the best of my knowledge. I understand that if any information is found to be false or misleading, my application may be rejected or, if I am appointed, my appointment may be cancelled. I consent to Sequoia Fitness and Sports Technology using this information and these documents to assess my application.';
@@ -26,7 +26,7 @@ final class SQF_Config {
 
 	const MAX_ADDITIONAL_QUALIFICATIONS = 5;
 	const MAX_EXPERIENCE_ROWS           = 10;
-	const VISIBLE_EXPERIENCE_ROWS       = 2; // The rest open with "Add more jobs".
+	const VISIBLE_EXPERIENCE_ROWS       = 2; // The rest open with "+ Add experience".
 
 	/** Proof uploaded under each qualification and job (2026-12-03). */
 	const PROOF_TYPES = array( 'pdf', 'jpg', 'png' );
@@ -188,17 +188,26 @@ final class SQF_Config {
 
 	/**
 	 * Fixed qualification rows, in display order. 'fixed_name' rows have a
-	 * server-set qualification name.
+	 * server-set qualification name. In the education table (2026-12-09)
+	 * 'short' is the text in the Qualification column and 'degree' says what
+	 * the Degree / Stream column holds: null (nothing), 'name' (the degree,
+	 * sent as the qualification) or 'subjects' (the stream or CTET paper, sent
+	 * as subjects; the separate Subjects box was removed).
 	 */
 	public static function qualification_rows() {
 		return array(
-			'class_x'         => array( 'label' => 'Class X', 'fixed_name' => 'Class X', 'teaching' => false ),
-			'class_xii'       => array( 'label' => 'Class XII / Diploma', 'fixed_name' => 'Class XII / Diploma', 'teaching' => false ),
-			'graduation'      => array( 'label' => 'Graduation', 'fixed_name' => null, 'teaching' => false ),
-			'post_graduation' => array( 'label' => 'Post graduation', 'fixed_name' => null, 'teaching' => false ),
-			'bed'             => array( 'label' => 'B.Ed.', 'fixed_name' => null, 'teaching' => true ),
-			'ctet'            => array( 'label' => 'CTET', 'fixed_name' => 'CTET', 'teaching' => true ),
+			'class_x'         => array( 'label' => 'Class X', 'short' => '10th', 'fixed_name' => 'Class X', 'teaching' => false, 'degree' => null ),
+			'class_xii'       => array( 'label' => 'Class XII / Diploma', 'short' => '12th', 'note' => 'or Diploma', 'fixed_name' => 'Class XII / Diploma', 'teaching' => false, 'degree' => 'subjects', 'degree_label' => 'Stream', 'degree_hint' => 'e.g. Science (PCM)' ),
+			'graduation'      => array( 'label' => 'Graduation', 'short' => 'Graduation', 'fixed_name' => null, 'teaching' => false, 'degree' => 'name', 'degree_label' => 'Degree', 'degree_hint' => 'e.g. B.Sc. Maths' ),
+			'post_graduation' => array( 'label' => 'Post graduation', 'short' => 'Post graduation', 'fixed_name' => null, 'teaching' => false, 'degree' => 'name', 'degree_label' => 'Degree', 'degree_hint' => 'e.g. M.Sc. Maths' ),
+			'bed'             => array( 'label' => 'B.Ed.', 'short' => 'B.Ed.', 'fixed_name' => 'B.Ed.', 'teaching' => true, 'degree' => null ),
+			'ctet'            => array( 'label' => 'CTET', 'short' => 'CTET', 'fixed_name' => 'CTET', 'teaching' => true, 'degree' => 'subjects', 'degree_label' => 'Paper', 'degree_hint' => 'e.g. Paper II, Maths' ),
 		);
+	}
+
+	/** Choices in the Qualification list of an added row (2026-12-09). */
+	public static function additional_kinds() {
+		return array( 'Diploma', 'Post graduation', 'M.Phil.', 'Ph.D.', 'Certificate course', 'Other' );
 	}
 
 	/**
