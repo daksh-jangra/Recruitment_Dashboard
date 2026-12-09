@@ -156,7 +156,8 @@ Rejected, On hold.
 Round, type, date and time (a start time that has already passed is
 refused), panel, place. Each panel member gets one email
 with a calendar file; reminders 1 day and 1 hour before (one reminder if
-under an hour away). Feedback: 1 to 5 per skill, recommend or not, comments,
+under an hour away; none if the invitation itself went out inside that time,
+agreed 2026-12-08; the hour reminder says the minutes left). Feedback: 1 to 5 per skill, recommend or not, comments,
 once, and only from the interview's start time. Panel members see each other's
 feedback on their own interviews; HR Admin and HR Manager on a panel get a
 "Give feedback" button like the Interviewer. Once the interview has started:
