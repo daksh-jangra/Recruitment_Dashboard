@@ -62,7 +62,10 @@ final class SQF_Validator {
 			$data['date_of_birth'] = $dob->format( 'Y-m-d' );
 		}
 
-		$data['father_husband_name'] = $this->person_name( $post, 'parent_name', 'sqf-parent_name', "Enter your father's or husband's name." );
+		// Optional since 2026-12-09; an empty box is sent as "".
+		$data['father_husband_name'] = '' === $this->collapse( $this->scalar( $post, 'parent_name' ) )
+			? ''
+			: $this->person_name( $post, 'parent_name', 'sqf-parent_name', "Enter your father's or husband's name using letters, spaces, full stops, apostrophes or hyphens." );
 
 		$mobile = preg_replace( '/[\s-]+/', '', $this->scalar( $post, 'mobile' ) );
 		if ( preg_match( '/^(?:\+91|0)?([6-9][0-9]{9})$/', $mobile, $m ) ) {
@@ -112,21 +115,20 @@ final class SQF_Validator {
 		$currently_employed = $experience['current'];
 
 		// --- F. Current employment -------------------------------------------
-		$data['employment'] = $this->employment( $post, $currently_employed );
+		// An object, so a fresher's empty answer is {} in the JSON, not [].
+		$data['employment'] = (object) $this->employment( $post, $currently_employed );
 
 		// --- H. Declaration (signature is checked with the uploads) ----------
 		if ( '1' !== $this->scalar( $post, 'declaration_accept' ) ) {
 			$this->error( 'sqf-declaration_accept', 'Tick the box to accept the declaration.' );
 		}
-		$typed = $this->collapse( $this->scalar( $post, 'typed_name' ) );
-		if ( '' === $typed || ! isset( $data['full_name'] ) || mb_strtolower( $typed ) !== mb_strtolower( $data['full_name'] ) ) {
-			$this->error( 'sqf-typed_name', 'Type your full name exactly as entered above.' );
-		}
+		// "Type your full name" was removed on 2026-12-09: the declaration
+		// records the full name, so the dashboard's check is unchanged.
 		$data['declaration'] = array(
 			'version'    => SQF_Config::DECLARATION_VERSION,
 			'text'       => SQF_Config::DECLARATION_TEXT,
 			'accepted'   => true,
-			'typed_name' => $typed,
+			'typed_name' => isset( $data['full_name'] ) ? $data['full_name'] : '',
 		);
 		$data['talent_pool_consent'] = '1' === $this->scalar( $post, 'talent_pool' );
 
@@ -201,7 +203,6 @@ final class SQF_Validator {
 				$row['label'],
 				$row['fixed_name'],
 				$required,
-				'class_x' !== $key,
 				$max_year
 			);
 			if ( $parsed ) {
@@ -223,17 +224,17 @@ final class SQF_Validator {
 			}
 			$index = (int) $index;
 			if ( $index >= SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS || ! is_array( $input ) ) {
-				if ( is_array( $input ) && $this->row_has_values( $input, array( 'name', 'board', 'year', 'grade', 'subjects' ) ) ) {
-					$this->error( 'sqf-qa-' . ( SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS - 1 ) . '-name', 'You can add up to 5 additional qualifications.' );
+				if ( is_array( $input ) && $this->row_has_values( $input, array( 'kind', 'name', 'board', 'year', 'grade', 'subjects' ) ) ) {
+					$this->error( 'sqf-qa-' . ( SQF_Config::MAX_ADDITIONAL_QUALIFICATIONS - 1 ) . '-kind', 'You can add up to 5 additional qualifications.' );
 				}
 				continue;
 			}
-			$parsed = $this->qualification_row( $input, 'sqf-qa-' . $index, 'additional qualification ' . ( $index + 1 ), null, false, true, $max_year );
+			$parsed = $this->qualification_row( $input, 'sqf-qa-' . $index, 'added qualification ' . ( $index + 1 ), null, false, $max_year, true );
 			if ( $parsed ) {
 				$parsed['level'] = 'additional';
 				$result[]        = $parsed;
 				++$filled;
-				$this->add_proof( 'proof_qa_' . $index, SQF_Config::proof_slot( 'additional', $filled ), 'additional qualification ' . ( $index + 1 ) );
+				$this->add_proof( 'proof_qa_' . $index, SQF_Config::proof_slot( 'additional', $filled ), 'added qualification ' . ( $index + 1 ) );
 			}
 		}
 
@@ -264,12 +265,17 @@ final class SQF_Validator {
 	}
 
 	/**
+	 * One education row. Fixed rows send board, year, grade and (12th, CTET)
+	 * the stream or paper as "subjects"; graduation-type rows also send the
+	 * degree as "name"; added rows (2026-12-09) send a "kind" from
+	 * SQF_Config::additional_kinds() and/or the degree name.
+	 *
 	 * @return array<string, mixed>|null Parsed row, or null when the row is empty.
 	 */
-	private function qualification_row( array $input, $id, $label, $fixed_name, $required, $subjects_required, $max_year ) {
-		$fields = array( 'name', 'board', 'year', 'grade', 'subjects' );
-		if ( null !== $fixed_name ) {
-			$fields = array( 'board', 'year', 'grade', 'subjects' );
+	private function qualification_row( array $input, $id, $label, $fixed_name, $required, $max_year, $added = false ) {
+		$fields = null === $fixed_name ? array( 'name', 'board', 'year', 'grade', 'subjects' ) : array( 'board', 'year', 'grade', 'subjects' );
+		if ( $added ) {
+			$fields[] = 'kind';
 		}
 		if ( ! $this->row_has_values( $input, $fields ) ) {
 			if ( $required ) {
@@ -279,18 +285,20 @@ final class SQF_Validator {
 		}
 
 		$row = array();
-		if ( null === $fixed_name ) {
-			$row['qualification'] = $this->text( $input, 'name', $id . '-name', 1, 140, "Enter the qualification or degree for {$label}." );
-		} else {
+		if ( null !== $fixed_name ) {
 			$row['qualification'] = $fixed_name;
+		} elseif ( $added ) {
+			$row['qualification'] = $this->added_qualification( $input, $id, $label );
+		} else {
+			$row['qualification'] = $this->text( $input, 'name', $id . '-name', 1, 140, "Enter the degree for {$label}." );
 		}
-		$row['board_institute_university'] = $this->text( $input, 'board', $id . '-board', 1, 140, "Enter the board, institute or university for {$label}." );
+		$row['board_institute_university'] = $this->text( $input, 'board', $id . '-board', 1, 140, "Enter the school, board, college or university for {$label}." );
 
 		$year = $this->scalar( $input, 'year' );
 		if ( '' === $year ) {
-			$this->error( $id . '-year', "Enter the passing year for {$label}." );
+			$this->error( $id . '-year', "Select the year of passing for {$label}." );
 		} elseif ( ! preg_match( '/^[0-9]{4}$/', $year ) || (int) $year < 1950 || (int) $year > $max_year ) {
-			$this->error( $id . '-year', "Enter a passing year between 1950 and {$max_year}." );
+			$this->error( $id . '-year', "Select a year of passing between 1950 and {$max_year}." );
 		} else {
 			$row['passing_year'] = (int) $year;
 		}
@@ -304,22 +312,45 @@ final class SQF_Validator {
 			$row['percentage_grade'] = $grade;
 		}
 
-		$row['subjects'] = $this->text(
-			$input,
-			'subjects',
-			$id . '-subjects',
-			$subjects_required ? 1 : 0,
-			500,
-			"Enter the subjects for {$label}.",
-			true
-		);
+		// The Subjects box was removed on 2026-12-09; 12th sends its stream and
+		// CTET its paper here (optional), every other row sends "".
+		// Cleaned as before (the old Subjects box), so the dashboard accepts it.
+		$row['subjects'] = $this->text( $input, 'subjects', $id . '-subjects', 0, 140, "Check the stream or paper for {$label}.", true );
 		return $row;
+	}
+
+	/**
+	 * The qualification text of an added row: the degree typed, the choice
+	 * from the list, or both ("M.Sc. Maths (Post graduation)").
+	 */
+	private function added_qualification( array $input, $id, $label ) {
+		$kind = $this->scalar( $input, 'kind' );
+		if ( '' !== $kind && ! in_array( $kind, SQF_Config::additional_kinds(), true ) ) {
+			$this->error( $id . '-kind', "Choose the qualification for {$label} from the list." );
+			return null;
+		}
+		$name = $this->text( $input, 'name', $id . '-name', 0, 140, "Enter the degree or course for {$label}." );
+		if ( null === $name ) {
+			return null;
+		}
+		if ( '' === $name ) {
+			if ( '' === $kind || 'Other' === $kind ) {
+				$this->error( '' === $kind ? $id . '-kind' : $id . '-name', "Choose the qualification or type the degree for {$label}." );
+				return null;
+			}
+			return $kind;
+		}
+		if ( '' === $kind || 'Other' === $kind ) {
+			return $name;
+		}
+		$both = $name . ' (' . $kind . ')';
+		return mb_strlen( $both, 'UTF-8' ) <= 140 ? $both : $name;
 	}
 
 	private function experience( array $post, $dob ) {
 		$fresher = '1' === $this->scalar( $post, 'fresher' );
 		$rows_in = ( isset( $post['exp'] ) && is_array( $post['exp'] ) ) ? $post['exp'] : array();
-		$fields  = array( 'designation', 'organisation', 'post_held', 'from', 'to' );
+		$fields  = array( 'designation', 'organisation', 'from', 'to' ); // "Post held" removed 2026-12-09.
 		$now     = $this->today->modify( 'first day of this month' );
 		$min     = $dob ? $dob->modify( '+14 years' )->modify( 'first day of this month' ) : null;
 
@@ -346,9 +377,9 @@ final class SQF_Validator {
 			}
 
 			$row = array(
-				'designation'  => $this->text( $input, 'designation', $id . '-designation', 1, 140, "Enter the designation for experience {$n}." ),
-				'organisation' => $this->text( $input, 'organisation', $id . '-organisation', 1, 140, "Enter the organisation for experience {$n}." ),
-				'post_held'    => $this->text( $input, 'post_held', $id . '-post_held', 1, 140, "Enter the post held for experience {$n}." ),
+				'designation'  => $this->text( $input, 'designation', $id . '-designation', 1, 140, "Enter the designation for job {$n}." ),
+				'organisation' => $this->text( $input, 'organisation', $id . '-organisation', 1, 140, "Enter the organisation for job {$n}." ),
+				'post_held'    => '',
 			);
 			$current = '1' === $this->scalar( $input, 'current' );
 			if ( $current ) {
@@ -362,26 +393,26 @@ final class SQF_Validator {
 			$dates_ok = true;
 
 			if ( '' === $from_raw ) {
-				$this->error( $id . '-from', "Enter the start month for experience {$n}." );
+				$this->error( $id . '-from', "Enter the start month for job {$n}." );
 				$dates_ok = false;
 			} elseif ( ! $from || $from > $now ) {
-				$this->error( $id . '-from', "Experience {$n}: enter a real start month that is not in the future, for example 2021-06." );
+				$this->error( $id . '-from', "Job {$n}: enter a real start month that is not in the future, for example 2021-06." );
 				$dates_ok = false;
 			} elseif ( $min && $from < $min ) {
-				$this->error( $id . '-from', "Experience {$n}: the start month must be after your 14th birthday." );
+				$this->error( $id . '-from', "Job {$n}: the start month must be after your 14th birthday." );
 				$dates_ok = false;
 			}
 			if ( ! $current ) {
 				if ( '' === $to_raw ) {
-					$this->error( $id . '-to', "Enter the end month for experience {$n}, or tick \"I currently work here\"." );
+					$this->error( $id . '-to', "Enter the end month for job {$n}, or tick \"Currently working here\"." );
 					$dates_ok = false;
 				} elseif ( ! $to || $to > $now ) {
-					$this->error( $id . '-to', "Experience {$n}: the end date must be after the start date and not in the future." );
+					$this->error( $id . '-to', "Job {$n}: the end date must be after the start date and not in the future." );
 					$dates_ok = false;
 				}
 			}
 			if ( $dates_ok && $to < $from ) {
-				$this->error( $id . '-to', "Experience {$n}: the end date must be after the start date and not in the future." );
+				$this->error( $id . '-to', "Job {$n}: the end date must be after the start date and not in the future." );
 				$dates_ok = false;
 			}
 
@@ -395,7 +426,7 @@ final class SQF_Validator {
 				$total              += $months;
 			}
 			$rows[] = $row;
-			$this->add_proof( 'proof_exp_' . $index, SQF_Config::proof_slot( 'experience', count( $rows ) ), 'experience ' . $n, true );
+			$this->add_proof( 'proof_exp_' . $index, SQF_Config::proof_slot( 'experience', count( $rows ) ), 'job ' . $n, true );
 		}
 
 		$any_filled = false;
@@ -440,7 +471,7 @@ final class SQF_Validator {
 			$result[ $key . '_lpa' ] = round( (float) $raw, 2 );
 		};
 		$lpa( 'current_ctc', 'sqf-current_ctc', $currently_employed, 'current CTC' );
-		$lpa( 'expected_ctc', 'sqf-expected_ctc', true, 'expected CTC' );
+		// Expected CTC was removed from the form on 2026-12-09.
 
 		$notice = $this->scalar( $post, 'notice_period' );
 		if ( '' === $notice ) {

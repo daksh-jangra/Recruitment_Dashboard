@@ -1,8 +1,9 @@
 # HR application-review system: design (as built)
 
 **Status: describes what was built in phases 1 to 3 and the follow-up work
-(PRs #1 to #21) plus the phase 4 checkpoint 1 to 3 fixes. Dashboard app 0.3.16,
-form plugin 0.5.6. Updated 2026-12-08.** Production is still NO-GO; see `docs/go_no_go.md`.
+(PRs #1 to #25) plus the phase 4 checkpoint 1 to 3 fixes and the compact form
+layout of 2026-12-09. Dashboard app 0.3.17, form plugin 0.6.0. Updated
+2026-12-09.** Production is still NO-GO; see `docs/go_no_go.md`.
 
 The detailed reports are the source for each part: `docs/application_form.md`
 and `docs/ingest_api.md` (form and delivery), `docs/phase3_checkpoint1_plan.md`
@@ -65,10 +66,35 @@ not.
 - Job titles use a normal " - ". The form switches off WordPress's dash and
   quote "prettifying" inside the form only.
 - Fields: personal details, Class X, Class XII, Graduation, Post Graduation,
-  B.Ed., CTET, up to 5 additional qualifications, up to 10 jobs (2 shown, the
-  rest under "Add more jobs"), salary, notice period, declaration with typed
-  name and signature (drawn or uploaded), and a talent-pool tick box ("keep on
-  file for 24 months"). No Aadhaar anywhere.
+  B.Ed., CTET, up to 5 additional qualifications, up to 10 jobs, current CTC,
+  notice period, declaration with signature (drawn or uploaded), and a
+  talent-pool tick box ("keep on file for 24 months"). No Aadhaar anywhere.
+- Compact layout (manager's changes, 2026-12-09; form version
+  `form-spec-2026-12-09`):
+  - The form uses the full page width. Personal details sit 3 per row; the
+    address is line 1, line 2 and city, then state and PIN; salary and the
+    CV and photo uploads sit 2 per row. Phones show one field per row.
+  - Qualifications are one table: Qualification, Degree / Stream, School /
+    College / University, Year of passing (a list), Percentage / Grade,
+    Certificate ("Attach"). 10th, 12th and Graduation are fixed rows; B.Ed.
+    and CTET rows show for teaching posts; the Post graduation row shows only
+    for posts that require it. "+ Add qualification" adds up to 5 rows, each
+    with a list (Diploma, Post graduation, M.Phil., Ph.D., Certificate course,
+    Other) and a typed degree; both are sent together as the qualification
+    name, for example "M.Sc. Maths (Post graduation)".
+  - Work experience is one table: Designation, Organisation, From, To (with
+    "Currently working here"), Proof. 2 rows shown, "+ Add experience" up to
+    10. The fresher tick hides the table.
+  - Removed: Subjects (12th keeps a Stream box, CTET a Paper box, both
+    optional), Post held, Expected CTC and the typed name in the declaration
+    (the full name is sent in its place). Father's / Husband's name is now
+    optional.
+  - Without JavaScript every row is shown and the form still works.
+  - What the form sends keeps format `sqf-outbox-v1`: removed fields are
+    sent empty or left out, and the dashboard (0.3.17 or later) accepts both
+    the old and the new form. Deploy the dashboard before the plugin.
+  - TODO(verify) Divi: the page's row must be set to full width in the Divi
+    builder for the form to use the whole page.
 - Uploads: CV, photo, signature, and a proof under each qualification and each
   job. Each file up to 5 MB, up to 25 files, 40 MB in total. The web server
   therefore needs `post_max_size` about 45M and `max_file_uploads` at least 25.

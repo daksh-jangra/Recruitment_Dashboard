@@ -54,24 +54,23 @@ function fake_application( array $overrides = array() ) {
 		'state'              => 'Haryana',
 		'pin'                => '122001',
 		'q'                  => array(
-			'class_x'         => array( 'board' => 'CBSE', 'year' => '2010', 'grade' => '88%', 'subjects' => '' ),
-			'class_xii'       => array( 'board' => 'CBSE', 'year' => '2012', 'grade' => '82.5', 'subjects' => 'Physics, Chemistry, Mathematics' ),
-			'graduation'      => array( 'name' => 'B.Sc. Mathematics', 'board' => 'University of Testing', 'year' => '2015', 'grade' => '8.2/10', 'subjects' => 'Mathematics, Physics' ),
-			'post_graduation' => array( 'name' => '', 'board' => '', 'year' => '', 'grade' => '', 'subjects' => '' ),
-			'bed'             => array( 'name' => 'B.Ed.', 'board' => 'Test College of Education', 'year' => '2017', 'grade' => 'First Division', 'subjects' => 'Mathematics pedagogy' ),
+			// Since 2026-12-09 only Class XII (stream) and CTET (paper) send "subjects".
+			'class_x'         => array( 'board' => 'CBSE', 'year' => '2010', 'grade' => '88%' ),
+			'class_xii'       => array( 'board' => 'CBSE', 'year' => '2012', 'grade' => '82.5', 'subjects' => 'Science (PCM)' ),
+			'graduation'      => array( 'name' => 'B.Sc. Mathematics', 'board' => 'University of Testing', 'year' => '2015', 'grade' => '8.2/10' ),
+			'post_graduation' => array( 'name' => '', 'board' => '', 'year' => '', 'grade' => '' ),
+			'bed'             => array( 'board' => 'Test College of Education', 'year' => '2017', 'grade' => 'First Division' ),
 			'ctet'            => array( 'board' => 'CBSE', 'year' => '2018', 'grade' => 'Qualified', 'subjects' => 'Paper II - Mathematics & Science' ),
 		),
 		'qa'                 => array(),
 		'fresher'            => '',
 		'exp'                => array(
-			array( 'designation' => 'TGT', 'organisation' => 'Sample Public School', 'post_held' => 'TGT - Mathematics', 'from' => '2018-06', 'to' => '2021-05' ),
-			array( 'designation' => 'Senior Teacher', 'organisation' => 'Example Academy', 'post_held' => 'Mathematics', 'from' => '2021-06', 'to' => '', 'current' => '1' ),
+			array( 'designation' => 'TGT', 'organisation' => 'Sample Public School', 'from' => '2018-06', 'to' => '2021-05' ),
+			array( 'designation' => 'Senior Teacher', 'organisation' => 'Example Academy', 'from' => '2021-06', 'to' => '', 'current' => '1' ),
 		),
-		'current_ctc'        => '4.5',
-		'expected_ctc'       => ' 5.4 ',
+		'current_ctc'        => ' 4.5 ',
 		'notice_period'      => '30 days',
 		'declaration_accept' => '1',
-		'typed_name'         => 'asha  testkumari',
 		'talent_pool'        => '1',
 	);
 	return array_replace_recursive( $base, $overrides );

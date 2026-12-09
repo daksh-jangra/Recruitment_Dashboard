@@ -87,11 +87,17 @@ class PluginContractTests(unittest.TestCase):
         fixed = dict(
             (key, None if value == "null" else value.strip("'"))
             for key, value in re.findall(
-                r"'([a-z_]+)'\s*=>\s*array\( 'label' => '[^']*', 'fixed_name' => ('[^']*'|null)",
+                r"'([a-z_]+)'\s*=>\s*array\( 'label' => '[^']*', 'short' => '[^']*',(?: 'note' => '[^']*',)? 'fixed_name' => ('[^']*'|null)",
                 php_function_body("qualification_rows"),
             )
         )
-        self.assertEqual(fixed, dashboard.FIXED_QUALIFICATIONS)
+        self.assertEqual(set(fixed), set(dashboard.FIXED_QUALIFICATIONS))
+        # The dashboard may be looser than the form, never stricter: B.Ed. is a
+        # fixed name on the form since 2026-12-09, but older files typed it.
+        for key, name in dashboard.FIXED_QUALIFICATIONS.items():
+            with self.subTest(level=key):
+                self.assertIn(name, (None, fixed[key]))
+        self.assertEqual(fixed["bed"], "B.Ed.")
 
     def test_email_limit_fits_the_hrms_field(self):
         # HRMS Job Applicant.email_id is 140 characters; the plugin must not

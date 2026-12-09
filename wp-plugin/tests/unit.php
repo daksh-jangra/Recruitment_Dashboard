@@ -35,9 +35,17 @@ $r = validate( fake_application() );
 t_eq( $r['errors'], array(), 'complete academic application has no errors' );
 t_eq( $r['data']['mobile'], '+919876543210', 'mobile normalised to +91XXXXXXXXXX' );
 t_eq( $r['data']['email'], 'asha.test@example.test', 'email domain lower-cased' );
-t_eq( $r['data']['employment']['expected_ctc_lpa'], 5.4, 'expected CTC stored as a number in LPA (spaces trimmed)' );
-t_eq( $r['data']['employment']['current_ctc_lpa'], 4.5, 'current CTC stored as a number in LPA' );
-t_ok( ! isset( $r['data']['employment']['expected_ctc'] ), 'no rupee CTC key stored' );
+$emp = (array) $r['data']['employment'];
+t_eq( $emp['current_ctc_lpa'], 4.5, 'current CTC stored as a number in LPA (spaces trimmed)' );
+t_ok( ! isset( $emp['expected_ctc_lpa'] ) && ! isset( $emp['expected_ctc'] ), 'no expected CTC sent (removed 2026-12-09)' );
+t_eq( $r['data']['declaration']['typed_name'], 'Asha Testkumari', 'declaration name taken from the full name (typed name removed 2026-12-09)' );
+t_eq( $r['data']['father_husband_name'], 'Ravi Testkumar', "father's / husband's name kept when given" );
+$r = validate( fake_application( array( 'parent_name' => '' ) ) );
+t_ok( ! has_error( $r, 'sqf-parent_name' ) && '' === $r['data']['father_husband_name'], "father's / husband's name optional (2026-12-09)" );
+t_ok( has_error( validate( fake_application( array( 'parent_name' => 'R2D2' ) ) ), 'sqf-parent_name' ), "father's / husband's name still checked when given" );
+$r = validate( fake_application( array( 'fresher' => '1', 'exp' => array(), 'current_ctc' => '', 'notice_period' => '' ) ) );
+t_eq( json_encode( $r['data']['employment'] ), '{}', 'a fresher with no salary sends {} (an object), not []' );
+$r = validate( fake_application() );
 t_eq( $r['data']['experience'][0]['total_months'], 36, 'experience 2018-06..2021-05 = 36 months' );
 t_eq( $r['data']['experience'][1]['total_months'], 67, 'current job counted to submission month (2021-06..2026-12)' );
 t_eq( $r['data']['total_experience_months'], 103, 'total experience summed' );
@@ -86,10 +94,10 @@ t_ok( has_error( validate( $app ), 'sqf-job' ), 'array instead of string rejecte
 
 t_section( 'Validator: personal details' );
 foreach ( array( 'A', 'Asha123', '<script>alert(1)</script>', "Asha\x00Test", "Asha\nTest" ) as $bad ) {
-	t_ok( has_error( validate( fake_application( array( 'full_name' => $bad, 'typed_name' => $bad ) ) ), 'sqf-full_name' ), 'name rejected: ' . json_encode( $bad ) );
+	t_ok( has_error( validate( fake_application( array( 'full_name' => $bad ) ) ), 'sqf-full_name' ), 'name rejected: ' . json_encode( $bad ) );
 }
 foreach ( array( "O'Brien-Singh", 'Ánanya D. Rao', 'राम कुमार' ) as $good ) {
-	t_ok( ! has_error( validate( fake_application( array( 'full_name' => $good, 'typed_name' => $good ) ) ), 'sqf-full_name' ), 'name accepted: ' . $good );
+	t_ok( ! has_error( validate( fake_application( array( 'full_name' => $good ) ) ), 'sqf-full_name' ), 'name accepted: ' . $good );
 }
 foreach ( array( '17/05/1994', '17-05-1994', '1994-05-17' ) as $good ) {
 	t_ok( ! has_error( validate( fake_application( array( 'dob' => $good ) ) ), 'sqf-dob' ), 'DOB format accepted: ' . $good );
@@ -155,16 +163,19 @@ $app['job'] = 'coach-badminton';
 t_ok( ! has_error( validate( $app ), 'sqf-q-graduation-name' ), 'Graduation optional for sports post' );
 $app = fake_application();
 unset( $app['q']['bed'] );
-t_ok( has_error( validate( $app ), 'sqf-q-bed-name' ), 'B.Ed. required for TGT' );
+t_ok( has_error( validate( $app ), 'sqf-q-bed-board' ), 'B.Ed. required for TGT' );
 $app['job'] = 'yoga-teacher';
-t_ok( ! has_error( validate( $app ), 'sqf-q-bed-name' ), 'B.Ed. optional for Yoga Teacher' );
+t_ok( ! has_error( validate( $app ), 'sqf-q-bed-board' ), 'B.Ed. optional for Yoga Teacher' );
 $r      = validate( fake_application( array( 'job' => 'coach-badminton' ) ) );
 $levels = array_column( $r['data']['qualifications'], 'level' );
 t_ok( ! in_array( 'bed', $levels, true ) && ! in_array( 'ctet', $levels, true ), 'B.Ed./CTET values discarded for a sports post' );
 t_ok( has_error( validate( fake_application( array( 'q' => array( 'post_graduation' => array( 'name' => 'M.Sc.' ) ) ) ) ), 'sqf-q-post_graduation-board' ), 'partly filled optional row reports missing fields' );
-t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_xii' => array( 'subjects' => '' ) ) ) ) ), 'sqf-q-class_xii-subjects' ), 'subjects required for Class XII' );
-$r = validate( fake_application( array( 'q' => array( 'bed' => array( 'subjects' => '' ) ) ) ) );
-t_eq( $r['errors']['sqf-q-bed-subjects'] ?? null, 'Enter the subjects for B.Ed.', 'B.Ed. message has a single full stop (F8)' );
+t_ok( ! has_error( validate( fake_application( array( 'q' => array( 'class_xii' => array( 'subjects' => '' ) ) ) ) ), 'sqf-q-class_xii-subjects' ), 'Class XII stream optional (subjects removed 2026-12-09)' );
+$r = validate( fake_application() );
+t_eq( $r['data']['qualifications'][1]['subjects'], 'Science (PCM)', 'Class XII stream sent in subjects' );
+t_eq( $r['data']['qualifications'][3]['qualification'], 'B.Ed.', 'B.Ed. row has a fixed name' );
+t_eq( $r['data']['qualifications'][4]['subjects'], 'Paper II - Mathematics & Science', 'CTET paper sent in subjects' );
+t_ok( has_error( validate( fake_application( array( 'q' => array( 'class_xii' => array( 'subjects' => str_repeat( 'a', 141 ) ) ) ) ) ), 'sqf-q-class_xii-subjects' ), 'stream over 140 characters rejected' );
 $r = validate( fake_application( array( 'full_name' => '  ', 'dob' => '' ) ) );
 t_eq( $r['errors']['sqf-full_name'] ?? null, 'Enter your full name.', 'empty name gets a plain "enter" message (F7)' );
 t_eq( $r['errors']['sqf-dob'] ?? null, 'Enter your date of birth.', 'empty date of birth gets a plain "enter" message (F7)' );
@@ -173,8 +184,29 @@ t_ok( false !== strpos( $r['errors']['sqf-full_name'] ?? '', 'using letters' ), 
 $r = validate( fake_application( array( 'q' => array( 'class_x' => array( 'name' => 'Hacked' ) ) ) ) );
 t_eq( $r['data']['qualifications'][0]['qualification'], 'Class X', 'fixed qualification name cannot be changed by client' );
 $app       = fake_application();
-$app['qa'] = array( 7 => array( 'name' => 'Extra', 'board' => 'X', 'year' => '2019', 'grade' => 'A', 'subjects' => 'Y' ) );
+$app['qa'] = array( 7 => array( 'kind' => 'Diploma', 'name' => 'Extra', 'board' => 'X', 'year' => '2019', 'grade' => 'A' ) );
 t_ok( ! empty( validate( $app )['errors'] ), 'additional qualification index beyond 5 rejected' );
+
+t_section( 'Validator: added qualifications (list + degree, 2026-12-09)' );
+function added_row( array $row ) {
+	$r    = validate( fake_application( array( 'qa' => array( array_merge( array( 'board' => 'Test University', 'year' => '2019', 'grade' => '70%' ), $row ) ) ) ) );
+	$rows = array_values( array_filter( $r['data']['qualifications'] ?? array(), static function ( $q ) { return 'additional' === $q['level']; } ) );
+	return array( $r, $rows ? $rows[0]['qualification'] : null );
+}
+list( $r, $name ) = added_row( array( 'kind' => 'Post graduation', 'name' => 'M.Sc. Maths' ) );
+t_eq( $name, 'M.Sc. Maths (Post graduation)', 'chosen kind and typed degree are sent together' );
+list( $r, $name ) = added_row( array( 'kind' => 'Ph.D.', 'name' => '' ) );
+t_eq( $name, 'Ph.D.', 'kind alone is enough' );
+list( $r, $name ) = added_row( array( 'kind' => '', 'name' => 'Diploma in Yoga' ) );
+t_eq( $name, 'Diploma in Yoga', 'typed degree alone is enough' );
+list( $r, $name ) = added_row( array( 'kind' => 'Other', 'name' => 'NTT' ) );
+t_eq( $name, 'NTT', '"Other" sends just the typed name' );
+list( $r ) = added_row( array( 'kind' => 'Other', 'name' => '' ) );
+t_ok( has_error( $r, 'sqf-qa-0-name' ), '"Other" needs a typed name' );
+list( $r ) = added_row( array( 'kind' => 'Hacked', 'name' => 'X' ) );
+t_ok( has_error( $r, 'sqf-qa-0-kind' ), 'a kind not in the list is rejected' );
+list( $r, $name ) = added_row( array( 'kind' => 'Post graduation', 'name' => str_repeat( 'a', 135 ) ) );
+t_eq( $name, str_repeat( 'a', 135 ), 'kind dropped when both would pass 140 characters' );
 
 t_section( 'Validator: experience' );
 $app            = fake_application();
@@ -188,18 +220,18 @@ t_eq( $r['errors'], array(), 'fresher with no rows and no CTC accepted' );
 $app['fresher'] = '';
 t_ok( has_error( validate( $app ), 'sqf-fresher' ), 'not fresher and no rows rejected' );
 $app        = fake_application();
-$app['exp'] = array( array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2020-05', 'to' => '2020-04' ) );
+$app['exp'] = array( array( 'designation' => 'A', 'organisation' => 'B', 'from' => '2020-05', 'to' => '2020-04' ) );
 t_ok( has_error( validate( $app ), 'sqf-exp-0-to' ), 'end before start rejected' );
 $app['exp'][0]['to'] = '2027-01';
 t_ok( has_error( validate( $app ), 'sqf-exp-0-to' ), 'future end month rejected' );
-$app['exp'][0] = array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2007-01', 'to' => '2008-01' );
+$app['exp'][0] = array( 'designation' => 'A', 'organisation' => 'B', 'from' => '2007-01', 'to' => '2008-01' );
 t_ok( has_error( validate( $app ), 'sqf-exp-0-from' ), 'start before 14th birthday rejected' );
 $app['exp'] = array(
-	array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2020-01', 'current' => '1' ),
-	array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '2021-01', 'current' => '1' ),
+	array( 'designation' => 'A', 'organisation' => 'B', 'from' => '2020-01', 'current' => '1' ),
+	array( 'designation' => 'A', 'organisation' => 'B', 'from' => '2021-01', 'current' => '1' ),
 );
 t_ok( has_error( validate( $app ), 'sqf-exp-0-current' ), 'two current jobs rejected' );
-$app['exp'] = array( array( 'designation' => 'A', 'organisation' => 'B', 'post_held' => 'C', 'from' => '01/2020', 'to' => '12/2020' ) );
+$app['exp'] = array( array( 'designation' => 'A', 'organisation' => 'B', 'from' => '01/2020', 'to' => '12/2020' ) );
 $r          = validate( $app );
 t_eq( $r['data']['experience'][0]['total_months'] ?? null, 12, 'MM/YYYY accepted; Jan–Dec = 12 months' );
 t_eq( $r['data']['experience'][0]['total'] ?? null, '1 year', 'total formatted' );
@@ -207,19 +239,19 @@ t_ok( has_error( $r, 'sqf-current_ctc' ) === false && has_error( $r, 'sqf-notice
 $app = fake_application( array( 'current_ctc' => '', 'notice_period' => '' ) );
 $r   = validate( $app );
 t_ok( has_error( $r, 'sqf-current_ctc' ) && has_error( $r, 'sqf-notice_period' ), 'CTC and notice period required when currently employed' );
-t_ok( has_error( validate( fake_application( array( 'expected_ctc' => '4.5 lakh' ) ) ), 'sqf-expected_ctc' ), 'non-numeric CTC rejected' );
+t_ok( has_error( validate( fake_application( array( 'current_ctc' => '4.5 lakh' ) ) ), 'sqf-current_ctc' ), 'non-numeric CTC rejected' );
 foreach ( array( '6 LPA', '₹6', '1,200', '6.555', '1000.01', '-3', '6.', 'abc' ) as $bad ) {
-	t_ok( has_error( validate( fake_application( array( 'expected_ctc' => $bad ) ) ), 'sqf-expected_ctc' ), "CTC '{$bad}' rejected (LPA must be a plain number)" );
+	t_ok( has_error( validate( fake_application( array( 'current_ctc' => $bad ) ) ), 'sqf-current_ctc' ), "CTC '{$bad}' rejected (LPA must be a plain number)" );
 }
 foreach ( array( '0' => 0.0, '.5' => 0.5, '12.75' => 12.75, '1000' => 1000.0 ) as $good => $expect ) {
-	$r = validate( fake_application( array( 'expected_ctc' => (string) $good ) ) );
-	t_eq( $r['data']['employment']['expected_ctc_lpa'] ?? null, $expect, "CTC '{$good}' accepted as {$expect} LPA" );
+	$r = validate( fake_application( array( 'current_ctc' => (string) $good ) ) );
+	t_eq( ( (array) $r['data']['employment'] )['current_ctc_lpa'] ?? null, $expect, "CTC '{$good}' accepted as {$expect} LPA" );
 }
 t_ok( has_error( validate( fake_application( array( 'notice_period' => '45 days' ) ) ), 'sqf-notice_period' ), 'notice period outside list rejected' );
 
 t_section( 'Validator: declaration' );
 t_ok( has_error( validate( fake_application( array( 'declaration_accept' => '' ) ) ), 'sqf-declaration_accept' ), 'declaration must be accepted' );
-t_ok( has_error( validate( fake_application( array( 'typed_name' => 'Someone Else' ) ) ), 'sqf-typed_name' ), 'typed name must match' );
+t_ok( ! has_error( validate( fake_application( array( 'typed_name' => 'Someone Else' ) ) ), 'sqf-typed_name' ), 'a sent typed name is ignored (field removed 2026-12-09)' );
 $r = validate( fake_application( array( 'declaration_text' => 'tampered', 'aadhaar' => '1234 5678 9012' ) ) );
 t_eq( $r['data']['declaration']['text'], SQF_Config::DECLARATION_TEXT, 'client cannot replace declaration text' );
 t_ok( false === strpos( json_encode( $r['data'] ), '1234 5678 9012' ), 'unknown field (aadhaar) not stored' );
@@ -335,7 +367,7 @@ t_eq( $r['errors']['sqf-proof_q_class_x'] ?? '', 'Upload the mark sheet or certi
 $files = upload_set();
 unset( $files['proof_exp_1'] );
 $r = check_uploads( $files );
-t_ok( 0 === strpos( $r['errors']['sqf-proof_exp_1'] ?? '', 'Upload a proof for experience 2, for example an experience letter' ), 'job 2 without its proof: error under job 2' );
+t_ok( 0 === strpos( $r['errors']['sqf-proof_exp_1'] ?? '', 'Upload a proof for job 2, for example an experience letter' ), 'job 2 without its proof: error under job 2' );
 $r = check_uploads( upload_set( array( 'proof_exp_0' => files_entry( fixture_write( 'job.gif', "GIF89a\x01\x00\x01\x00" ), 'job.gif' ) ) ) );
 t_ok( isset( $r['errors']['sqf-proof_exp_0'] ), 'proof that is not PDF, JPG or PNG rejected' );
 $r = check_uploads( upload_set( array( 'proof_exp_0' => files_entry( fixture_write( 'jobbig.pdf', fake_pdf_of_size( 5000001 ) ), 'job.pdf' ) ) ) );
@@ -350,20 +382,20 @@ $r      = check_uploads( $sports, array(), 'coach-badminton' );
 t_ok( empty( $r['errors'] ), 'sports post: proofs accepted' );
 t_ok( ! array_intersect( array( 'proof_bed', 'proof_ctet' ), array_column( $r['files'], 'slot' ) ), 'sports post: B.Ed./CTET proofs ignored (rows not sent)' );
 // Additional qualification: proof required once it is filled in.
-$extra  = array( 'qa' => array( array( 'name' => 'Diploma in Yoga', 'board' => 'Test Institute', 'year' => '2019', 'grade' => '75%', 'subjects' => 'Yoga' ) ) );
+$extra  = array( 'qa' => array( array( 'kind' => 'Diploma', 'name' => 'Diploma in Yoga', 'board' => 'Test Institute', 'year' => '2019', 'grade' => '75%' ) ) );
 $proofs = proofs_for( 'tgt-math', $extra );
 $r      = check_uploads( upload_set(), array(), 'tgt-math', $proofs );
-t_eq( $r['errors']['sqf-proof_qa_0'] ?? '', 'Upload the mark sheet or certificate for additional qualification 1.', 'additional qualification without its certificate: error' );
+t_eq( $r['errors']['sqf-proof_qa_0'] ?? '', 'Upload the mark sheet or certificate for added qualification 1.', 'additional qualification without its certificate: error' );
 $r = check_uploads( upload_set( array( 'proof_qa_0' => files_entry( fixture_write( 'qa.pdf', fake_pdf() ), 'qa.pdf' ) ) ), array(), 'tgt-math', $proofs );
 t_ok( in_array( 'proof_additional_1', array_column( $r['files'], 'slot' ), true ), 'additional qualification certificate sent as proof_additional_1' );
 // Fresher: no job proofs.
-$fresher = proofs_for( 'tgt-math', array( 'fresher' => '1', 'exp' => array( array( 'designation' => '', 'organisation' => '', 'post_held' => '', 'from' => '', 'to' => '', 'current' => '' ), array( 'designation' => '', 'organisation' => '', 'post_held' => '', 'from' => '', 'to' => '', 'current' => '' ) ), 'current_ctc' => '', 'notice_period' => '' ) );
+$fresher = proofs_for( 'tgt-math', array( 'fresher' => '1', 'exp' => array( array( 'designation' => '', 'organisation' => '', 'from' => '', 'to' => '', 'current' => '' ), array( 'designation' => '', 'organisation' => '', 'from' => '', 'to' => '', 'current' => '' ) ), 'current_ctc' => '', 'notice_period' => '' ) );
 t_eq( array_filter( array_column( $fresher, 'job' ) ), array(), 'fresher: no job proof asked for' );
 $files = upload_set();
 unset( $files['proof_exp_0'], $files['proof_exp_1'] );
 t_ok( empty( check_uploads( $files, array(), 'tgt-math', $fresher )['errors'] ), 'fresher: accepted without job proofs' );
 // Jobs are numbered in the order sent: a job in box 4 alone is job 1 to the dashboard.
-$gap = proofs_for( 'tgt-math', array( 'exp' => array( 1 => array( 'designation' => '', 'organisation' => '', 'post_held' => '', 'from' => '', 'to' => '', 'current' => '' ), 3 => array( 'designation' => 'Coach', 'organisation' => 'Gap School', 'post_held' => 'Coach', 'from' => '2022-01', 'to' => '2023-01' ) ) ) );
+$gap = proofs_for( 'tgt-math', array( 'exp' => array( 1 => array( 'designation' => '', 'organisation' => '', 'from' => '', 'to' => '', 'current' => '' ), 3 => array( 'designation' => 'Coach', 'organisation' => 'Gap School', 'from' => '2022-01', 'to' => '2023-01' ) ) ) );
 t_eq( array_column( array_values( array_filter( $gap, static function ( $p ) { return $p['job']; } ) ), 'slot', 'input' ), array( 'proof_exp_0' => 'proof_experience_1', 'proof_exp_3' => 'proof_experience_2' ), 'job proofs numbered in the order the jobs are sent' );
 
 t_section( 'Uploads: totals' );

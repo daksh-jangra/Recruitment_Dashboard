@@ -361,7 +361,10 @@ def validate_payload(payload, now=None):
     date_of_birth = _iso_date(payload["date_of_birth"], "date_of_birth")
     if date_of_birth.year < 1900 or date_of_birth >= submitted_ist.date():
         raise _invalid("date_of_birth")
-    father_husband_name = _person_name(payload["father_husband_name"], "father_husband_name")
+    # Optional on the form since 2026-12-09: sent as "".
+    father_husband_name = payload["father_husband_name"]
+    if father_husband_name != "":
+        father_husband_name = _person_name(father_husband_name, "father_husband_name")
 
     mobile = payload["mobile"]
     if not isinstance(mobile, str) or not re.fullmatch(r"\+91[6-9][0-9]{9}", mobile):
@@ -553,7 +556,8 @@ def _experience(payload, submitted_ist):
             {
                 "designation": _text(row["designation"], path + ".designation", 1, 140),
                 "organisation": _text(row["organisation"], path + ".organisation", 1, 140),
-                "post_held": _text(row["post_held"], path + ".post_held", 1, 140),
+                # "Post held" left the form on 2026-12-09; older files still carry it.
+                "post_held": _text(row["post_held"], path + ".post_held", 0, 140),
                 "from": row["from"],
                 "to": row["to"],
                 "current": current,
@@ -570,13 +574,12 @@ def _experience(payload, submitted_ist):
 
 def _employment(value):
     allowed = {"current_ctc_lpa", "expected_ctc_lpa", "notice_period"}
-    if not isinstance(value, dict) or not set(value) <= allowed or "expected_ctc_lpa" not in value:
+    if not isinstance(value, dict) or not set(value) <= allowed:
         raise _invalid("employment")
-    result = {
-        "current_ctc_lpa": None,
-        "expected_ctc_lpa": _lpa(value["expected_ctc_lpa"], "employment.expected_ctc_lpa"),
-        "notice_period": None,
-    }
+    # Expected CTC left the form on 2026-12-09; older files still carry it.
+    result = {"current_ctc_lpa": None, "expected_ctc_lpa": None, "notice_period": None}
+    if "expected_ctc_lpa" in value:
+        result["expected_ctc_lpa"] = _lpa(value["expected_ctc_lpa"], "employment.expected_ctc_lpa")
     if "current_ctc_lpa" in value:
         result["current_ctc_lpa"] = _lpa(value["current_ctc_lpa"], "employment.current_ctc_lpa")
     if "notice_period" in value:

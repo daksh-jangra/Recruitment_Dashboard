@@ -35,6 +35,16 @@
 		}
 	}
 
+	// True when a table row holds anything typed, chosen or attached, or an error.
+	function rowFilled(row) {
+		if (row.querySelector('.sqf-has-error')) { return true; }
+		return Array.prototype.some.call(row.querySelectorAll('input, select'), function (el) {
+			if (el.type === 'checkbox') { return el.checked; }
+			if (el.type === 'file') { return !!(el.files && el.files.length); }
+			return el.value !== '';
+		});
+	}
+
 	// --- Position-dependent sections and required markers ------------------
 	var job = document.getElementById('sqf-job');
 	// Required: a red asterisk (screen readers hear "required"); optional: no mark.
@@ -69,6 +79,14 @@
 			});
 		});
 
+		// The post graduation row shows only for posts that ask for it (or when
+		// it already holds something); others add PG with "+ Add qualification".
+		form.querySelectorAll('.sqf-pg-only').forEach(function (row) {
+			var show = pg || rowFilled(row);
+			row.hidden = !show;
+			row.querySelectorAll('input, select').forEach(function (el) { el.disabled = !show; });
+		});
+
 		if (hasJob) {
 			form.querySelectorAll('.sqf-req[data-req]').forEach(function (marker) {
 				var rule = marker.getAttribute('data-req');
@@ -90,7 +108,7 @@
 				: '';
 		}
 		if (isChange) {
-			announce(hideTeaching ? 'B.Ed. and CTET sections hidden for this position.' : 'B.Ed. and CTET sections shown for this position.');
+			announce(hideTeaching ? 'B.Ed. and CTET rows hidden for this position.' : 'B.Ed. and CTET rows shown for this position.');
 		}
 	}
 	if (job) {
@@ -121,16 +139,10 @@
 			var toInput = row.querySelector('[name$="[to]"]');
 			toInput.disabled = current.checked;
 			var to = current.checked ? thisMonth : parseMonth(toInput.value);
-			var out = row.querySelector('[data-sqf-row-total]');
 			if (from && to) {
 				var months = (to.y - from.y) * 12 + (to.m - from.m) + 1;
-				if (months > 0) {
-					out.textContent = 'Total: ' + formatMonths(months);
-					sum += months;
-					return;
-				}
+				if (months > 0) { sum += months; }
 			}
-			out.textContent = '';
 		});
 		var total = form.querySelector('[data-sqf-total]');
 		if (total) {
@@ -177,9 +189,19 @@
 	applyEmployed();
 
 	// --- File pre-checks (the server checks again) -------------------------
+	// In a table the "Attach" button shows the chosen file's name.
+	function showAttached(input) {
+		var box = input.closest('.sqf-attach');
+		var text = box && box.querySelector('[data-sqf-attach-text]');
+		if (!text) { return; }
+		var file = input.files && input.files[0];
+		text.textContent = file ? file.name : 'Attach';
+		box.classList.toggle('sqf-attached', !!file);
+	}
 	form.querySelectorAll('input[type="file"][data-max-bytes]').forEach(function (input) {
 		input.addEventListener('change', function () {
-			var msg = input.parentNode.querySelector('[data-sqf-file-msg]');
+			var holder = input.closest('td') || input.parentNode;
+			var msg = holder.querySelector('[data-sqf-file-msg]');
 			var max = +input.getAttribute('data-max-bytes');
 			var file = input.files && input.files[0];
 			if (msg) { msg.textContent = ''; }
@@ -187,7 +209,79 @@
 				input.value = '';
 				if (msg) { msg.textContent = 'This file is larger than 5 MB. Choose a smaller file.'; }
 			}
+			showAttached(input);
 		});
+	});
+
+	// --- "+ Add" rows under the education and experience tables -------------
+	// Every row is in the page already (so the form works without this script);
+	// the empty extra ones are hidden until "+ Add" is pressed. Removing a row
+	// moves the rows below it up, so "job 3" on screen is always job 3 in any
+	// error message from the server.
+	function clearRow(row) {
+		row.querySelectorAll('input, select').forEach(function (el) {
+			if (el.type === 'checkbox') { el.checked = false; } else { el.value = ''; }
+			if (el.type === 'file') { showAttached(el); }
+		});
+		row.querySelectorAll('[data-sqf-file-msg]').forEach(function (m) { m.textContent = ''; });
+	}
+	function copyRow(from, to) {
+		var src = from.querySelectorAll('input, select');
+		var dst = to.querySelectorAll('input, select');
+		for (var i = 0; i < src.length && i < dst.length; i++) {
+			if (src[i].type === 'checkbox') {
+				dst[i].checked = src[i].checked;
+			} else if (src[i].type === 'file') {
+				try { dst[i].files = src[i].files; } catch (err) { dst[i].value = ''; }
+				showAttached(dst[i]);
+			} else {
+				dst[i].value = src[i].value;
+			}
+		}
+	}
+	form.querySelectorAll('[data-sqf-add-wrap]').forEach(function (wrap) {
+		var table = wrap.previousElementSibling && wrap.previousElementSibling.querySelector('table');
+		if (!table) { return; }
+		var extras = Array.prototype.slice.call(table.querySelectorAll('[data-sqf-extra]'));
+		var add = wrap.querySelector('[data-sqf-add]');
+		var count = wrap.querySelector('[data-sqf-add-count]');
+		function shown() { return extras.filter(function (r) { return !r.hidden; }).length; }
+		function refresh() {
+			var left = extras.length - shown();
+			add.disabled = left === 0;
+			count.textContent = left ? count.getAttribute('data-text').replace('%d', left) : 'You have added the most rows allowed.';
+		}
+		// Show every extra row up to the last one that holds something.
+		var last = -1;
+		extras.forEach(function (row, i) { if (rowFilled(row)) { last = i; } });
+		extras.forEach(function (row, i) {
+			row.hidden = i > last;
+			var remove = row.querySelector('[data-sqf-remove]');
+			if (!remove) { return; }
+			remove.hidden = false;
+			remove.addEventListener('click', function () {
+				var end = shown() - 1;
+				for (var j = i; j < end; j++) { copyRow(extras[j + 1], extras[j]); }
+				clearRow(extras[end]);
+				extras[end].hidden = true;
+				refresh();
+				updateTotals();
+				applyEmployed();
+				add.focus();
+				announce('Row removed.');
+			});
+		});
+		add.addEventListener('click', function () {
+			var next = extras[shown()];
+			if (!next) { return; }
+			next.hidden = false;
+			refresh();
+			var first = next.querySelector('select, input');
+			if (first) { first.focus(); }
+			announce('Row added.');
+		});
+		wrap.hidden = false;
+		refresh();
 	});
 
 	// --- Signature pad -------------------------------------------------------
