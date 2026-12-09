@@ -204,6 +204,16 @@ def _not_started(values):
         frappe.throw("The start time has already passed. Choose a later time.", frappe.ValidationError)
 
 
+def _invite_covers_reminders(doc):
+    """An invitation sent inside a reminder's window counts as that reminder
+    (review 2026-12-08: an interview booked 30 minutes ahead sent everyone the
+    invitation and then, seconds later, the 1-hour reminder)."""
+    left = starts_at(doc) - now_datetime()
+    for key, _flag, done in REMINDER_FIELDS:
+        if left <= timedelta(minutes=rules.REMINDERS[key]):
+            doc.db_set(done, 1, update_modified=False)
+
+
 # --- schedule, change, cancel, decide ---------------------------------------------
 
 def schedule(name, data):
@@ -238,6 +248,7 @@ def schedule(name, data):
         stages.set_stage(name, stage, "Interview", detail="first interview scheduled")
     _event(name, "Interview scheduled", _detail(doc))
     if values["send_invite"]:
+        _invite_covers_reminders(doc)
         send_calendar(doc, "REQUEST", recipients=everyone(doc))
     return doc
 
@@ -274,6 +285,8 @@ def change(doc, data):
         removed = sorted(before - set(values["panel"]))
         if removed:
             send_calendar(doc, "CANCEL", recipients=[(u, "interviewer") for u in removed])
+        if moved:
+            _invite_covers_reminders(doc)
         send_calendar(doc, "REQUEST", recipients=everyone(doc))
     return doc
 
@@ -797,12 +810,17 @@ REMINDER_FIELDS = (("day", "hr_remind_day", "hr_reminded_day"), ("hour", "hr_rem
 
 
 def reminder_when(key, start, now):
-    """Words for the reminder: "today at 15:00", "tomorrow at 15:00" or
-    "in about an hour (15:00)". The day reminder used to say "tomorrow" even
-    for an interview later the same day (review 2026-12-04)."""
+    """Words for the reminder: "today at 15:00", "tomorrow at 15:00",
+    "in about an hour (15:00)" or "in 30 minutes (15:00)". The day reminder
+    used to say "tomorrow" even for an interview later the same day (review
+    2026-12-04); the hour one said "about an hour" when 30 minutes were left
+    (review 2026-12-08)."""
     at = start.strftime("%H:%M")
     if key == "hour":
-        return f"in about an hour ({at})"
+        minutes = max(1, round((start - now).total_seconds() / 60))
+        if minutes >= 55:
+            return f"in about an hour ({at})"
+        return f"in {minutes} minute{'' if minutes == 1 else 's'} ({at})"
     day = (getdate(start) - getdate(now)).days
     return f"today at {at}" if day <= 0 else f"tomorrow at {at}" if day == 1 else f"on {start.strftime('%d %b')} at {at}"
 

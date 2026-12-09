@@ -581,17 +581,21 @@ result = {'first': first, 'second': second, 'flags': frappe.db.get_value('Interv
            and sent["flags"] == {"hr_reminded_day": 1, "hr_reminded_hour": 1}, sent)
     msgs = wait_mail(2)
     record("reminders: one email per person (candidate + 1 interviewer)", len(msgs) == 2 and all(len(m["to"]) == 1 for m in msgs), len(msgs))
-    record("…saying 'in about an hour' with the time, never 'tomorrow'",
-           msgs and all("in about an hour (" in m["subject"] and "tomorrow" not in m["subject"] for m in msgs), [m["subject"] for m in msgs])
+    record("…saying how many minutes are left, with the time, never 'tomorrow' (review 2026-12-08)",
+           msgs and all(re.search(r"in \d+ minutes \(\d\d:\d\d\)", m["subject"]) and "tomorrow" not in m["subject"] for m in msgs),
+           [m["subject"] for m in msgs])
     joined = " ".join(m["text"] + m["html"] + m["subject"] for m in msgs)
     record("reminders contain no applicant name", NAMES["a"] not in joined)
     words = db("""from datetime import datetime
 from recruitment_dashboard.hiring import interviews as I
 now = datetime(2026, 12, 4, 9, 0)
 result = [I.reminder_when('day', datetime(2026, 12, 4, 15, 0), now), I.reminder_when('day', datetime(2026, 12, 5, 8, 30), now),
-          I.reminder_when('hour', datetime(2026, 12, 4, 9, 50), now), I.reminder_when('day', datetime(2026, 12, 4, 23, 30), datetime(2026, 12, 4, 0, 10))]""")
-    record("day reminder wording: 'today at 15:00' later the same day, 'tomorrow at 08:30' the next day",
-           words == ["today at 15:00", "tomorrow at 08:30", "in about an hour (09:50)", "today at 23:30"], words)
+          I.reminder_when('hour', datetime(2026, 12, 4, 9, 50), now), I.reminder_when('day', datetime(2026, 12, 4, 23, 30), datetime(2026, 12, 4, 0, 10)),
+          I.reminder_when('hour', datetime(2026, 12, 4, 10, 0), now), I.reminder_when('hour', datetime(2026, 12, 4, 9, 56), now),
+          I.reminder_when('hour', datetime(2026, 12, 4, 9, 1), now)]""")
+    record("reminder wording: 'today at 15:00', 'tomorrow at 08:30', 'in 50 minutes', 'in about an hour' from 55 minutes",
+           words == ["today at 15:00", "tomorrow at 08:30", "in 50 minutes (09:50)", "today at 23:30",
+                     "in about an hour (10:00)", "in about an hour (09:56)", "in 1 minute (09:01)"], words)
     # Put it back to tomorrow for the cancel test.
     db("frappe.db.set_value('Interview', P['i'], {'scheduled_on': P['d']}, update_modified=False)\nfrappe.db.commit()", i=iv, d=ctx["tomorrow"])
 
@@ -849,6 +853,46 @@ def test_moves_and_open_interviews(b, refs, ctx):
     s, d, _ = get_json(b[ADMIN], "get_home")
     today_refs = [r.get("reference") for r in (d or {}).get("interviews_today") or []]
     record("…and it is not in Home's interviews today", s == 200 and bref not in today_refs, today_refs)
+
+    # 6. Review 2026-12-08: an invitation sent inside a reminder's window counts
+    # as that reminder (booked 30 minutes ahead, everyone got the invitation
+    # and, seconds later, the 1-hour reminder).
+    reset(bref, "Interview")
+    soon = db("""from datetime import timedelta
+from frappe.utils import now_datetime
+t = now_datetime() + timedelta(minutes=31)
+result = [str(t.date()), t.strftime('%H:%M'), (t + timedelta(minutes=10)).strftime('%H:%M')]""")
+    flags = lambda i: db("result = frappe.db.get_value('Interview', P['i'], ['hr_reminded_day', 'hr_reminded_hour'], as_dict=True)", i=i)
+    run_reminders = lambda: db("from recruitment_dashboard.hiring import interviews\nresult = interviews.send_reminders()\nfrappe.db.commit()")
+    if soon[0] != TODAY or soon[2] < soon[1]:
+        record("invitation and reminder checks skipped (too close to midnight)", True)
+    else:
+        clear_mail()
+        s, m = post(b[ADMIN], "schedule_interview", form(bref, round="Panel", date=soon[0], start=soon[1], end=soon[2],
+                                                          interviewers=json.dumps([USERS[INTERVIEWER]])))
+        iv = (m or {}).get("interview")
+        record("booked 30 minutes ahead with an invitation: both reminders count as sent",
+               s == 200 and flags(iv) == {"hr_reminded_day": 1, "hr_reminded_hour": 1}, (s, m, iv and flags(iv)))
+        run_reminders()
+        msgs = wait_mail(2)
+        time.sleep(4)
+        msgs = wait_mail(2)
+        mine = [m["subject"] for m in msgs if bref in m["subject"]]
+        record("…so only the invitations go out (candidate + interviewer), no reminder",
+               len(mine) == 2 and all(x.startswith("Interview scheduled") for x in mine), mine)
+
+        reset(bref, "Interview")
+        clear_mail()
+        s, m = post(b[ADMIN], "schedule_interview", form(bref, round="Panel", date=soon[0], start=soon[1], end=soon[2],
+                                                          interviewers=json.dumps([USERS[INTERVIEWER]]), send_invite="0"))
+        iv = (m or {}).get("interview")
+        record("booked 30 minutes ahead without an invitation: reminders still waiting",
+               s == 200 and flags(iv) == {"hr_reminded_day": 0, "hr_reminded_hour": 0}, (s, m, iv and flags(iv)))
+        run_reminders()
+        msgs = wait_mail(2)
+        mine = [m["subject"] for m in msgs if bref in m["subject"]]
+        record("…so the reminder is their only email, saying the minutes left",
+               len(mine) == 2 and all(re.search(r"^Reminder: interview in \d+ minutes \(", x) for x in mine), mine)
     reset(bref, "Rejected")
 
 
