@@ -631,7 +631,7 @@
         setA("ctet_text", "CTET: " + (d.ctet ? "Yes" : "No"));
         setA("bed_text", "B.Ed.: " + (d.bed ? "Yes" : "No"));
         var qb = document.getElementById("qual-rows");
-        qb.textContent = ""; // render() runs again after Reveal, a note or a stage move
+        qb.textContent = ""; // render() runs again after the details load, a note or a stage move
         d.qualifications.forEach(function (q) {
           var tr = document.createElement("tr");
           tr.appendChild(cell("td", text(q.level)));
@@ -822,6 +822,8 @@
       window.location.hash = "move";
     }
 
+    // Every stage move looks the same as "On hold" (manager, 2026-12-09):
+    // the label says what it does; Reject still asks for a reason first.
     function renderStage(d) {
       current = d;
       var box = document.getElementById("stage-actions");
@@ -830,7 +832,7 @@
       var name = d.applicant_name || "this applicant";
       (o.moves || []).forEach(function (target) {
         if (target === "Rejected") {
-          box.appendChild(stageButton("Reject", "btn-danger", function () {
+          box.appendChild(stageButton("Reject", "", function () {
             document.getElementById("rej-title").textContent = "Reject " + name + "?";
             document.getElementById("rej-error").textContent = "";
             document.getElementById("rej-details").value = "";
@@ -845,13 +847,13 @@
             openMove("On hold", "Put " + name + " on hold?", "They can be moved back to the stage they are in now.", "Put on hold", "Reason (optional)", false);
           }));
         } else {
-          box.appendChild(stageButton(MOVE_LABELS[target] || target, "btn-primary", function () {
+          box.appendChild(stageButton(MOVE_LABELS[target] || target, "", function () {
             openMove(target, (MOVE_LABELS[target] || target) + ": " + name + "?", "Stage: " + d.stage + " → " + target + ".", MOVE_LABELS[target] || target, "Note (optional)", false);
           }));
         }
       });
       if (o.back_to) {
-        box.appendChild(stageButton("Back to " + o.back_to, "btn-primary", function () {
+        box.appendChild(stageButton("Back to " + o.back_to, "", function () {
           openMove("back", "Move " + name + " back?", "Stage: On hold → " + o.back_to + ".", "Move back", "Note (optional)", false);
         }));
       }
@@ -972,38 +974,27 @@
     });
 
     function load() {
-      return call("get_applicant", { reference: reference }).then(render).catch(function () {
+      return call("get_applicant", { reference: reference }).then(function (d) { render(d); return d; }).catch(function () {
         document.getElementById("load-error").hidden = false;
       });
     }
 
-    var personal = document.getElementById("personal");
-    if (personal) {
-      var confirmReveal = document.getElementById("reveal-confirm");
-      confirmReveal.addEventListener("click", function () {
-        // One click, one reveal: a double click used to record two reveals and
-        // break the page (review 2026-12-04).
-        if (confirmReveal.disabled) return;
-        confirmReveal.disabled = true;
-        var errorBox = document.getElementById("reveal-error");
-        errorBox.textContent = "";
-        call("reveal_personal", { reference: reference }, "POST").then(function (p) {
-          var address = [p.address_line1, p.address_line2, p.city, p.state, p.pin_code].filter(Boolean).join(", ");
-          var dob = p.date_of_birth ? new Date(p.date_of_birth + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
-          var values = { date_of_birth: dob, phone_number: readablePhone(p.phone_number), father_husband_name: p.father_husband_name, address: address };
-          document.querySelectorAll("[data-p]").forEach(function (el) {
-            el.textContent = text(values[el.getAttribute("data-p")]);
-            el.classList.remove("masked");
-          });
-          var opener = document.getElementById("reveal-open");
-          if (opener) opener.remove();
-          document.getElementById("reveal-note").textContent = "Shown and recorded. The details hide again when you leave the page.";
-          window.location.hash = "candidate";
-          load();
-        }).catch(function (err) {
-          errorBox.textContent = err.userMessage || "The details could not be shown. Please try again.";
-          confirmReveal.disabled = false;
+    // Personal details show as soon as the page opens, for HR Admin and HR
+    // Manager only (manager, 2026-12-09; the Reveal button is gone). The server
+    // records "Personal details viewed" once per person, applicant and day.
+    function showPersonal(d) {
+      if (!d || !d.can_reveal || !document.getElementById("personal")) return null;
+      return call("view_personal", { reference: reference }, "POST").then(function (p) {
+        var address = [p.address_line1, p.address_line2, p.city, p.state, p.pin_code].filter(Boolean).join(", ");
+        var dob = p.date_of_birth ? new Date(p.date_of_birth + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null;
+        var values = { date_of_birth: dob, phone_number: readablePhone(p.phone_number), father_husband_name: p.father_husband_name, address: address };
+        document.querySelectorAll("[data-p]").forEach(function (el) {
+          el.textContent = text(values[el.getAttribute("data-p")]);
+          el.classList.remove("masked");
         });
+        return p.recorded ? load() : null; // Show the new "viewed" line in the history.
+      }).catch(function (err) {
+        document.getElementById("personal-error").textContent = err.userMessage || "The personal details could not be loaded. Please reload the page.";
       });
     }
 
@@ -1028,7 +1019,7 @@
     // First open by HR Admin or Manager moves New to Under review (the server
     // decides and records it), then the page loads.
     flipBar(reference, "");
-    call("mark_opened", { reference: reference }, "POST").catch(function () {}).then(load);
+    call("mark_opened", { reference: reference }, "POST").catch(function () {}).then(load).then(showPersonal);
   }
 
   // ----- Previous / Next through the list (2026-12-07) -----
@@ -1380,14 +1371,15 @@
       return b;
     }
 
+    // Select, Next round and Reject look alike (manager, 2026-12-09).
     function decideButtons(row) {
       var span = cell("span", "", "actions");
-      span.appendChild(actionButton("Select", "btn-primary", function () {
+      span.appendChild(actionButton("Select", "", function () {
         if (!window.confirm("Select " + row.applicant_name + "? This records the decision and moves them to Selected.")) return;
         decide(row, "select");
       }));
       span.appendChild(actionButton("Next round", "", function () { decide(row, "next"); }));
-      span.appendChild(actionButton("Reject", "btn-danger", function () {
+      span.appendChild(actionButton("Reject", "", function () {
         target = row;
         document.getElementById("dr-title").textContent = "Reject " + row.applicant_name + "?";
         document.getElementById("dr-error").textContent = "";

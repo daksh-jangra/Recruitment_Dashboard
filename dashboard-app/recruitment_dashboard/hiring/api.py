@@ -6,8 +6,9 @@ see. Read-only methods accept GET only; methods that change data will accept
 POST only (Frappe checks the CSRF token on POST, never on GET).
 
 Personal details (date of birth, mobile, address, father's/husband's name)
-are returned only by reveal_personal, which records every call. Lists and
-Home never contain them or applicant emails.
+are returned only by view_personal (HR Admin and Manager), which records the
+view once per person, applicant and day. Lists and Home never contain them or
+applicant emails.
 """
 
 import hashlib
@@ -20,9 +21,6 @@ from frappe.utils import add_days, getdate, now_datetime
 from recruitment_dashboard.hiring import applicants, rules
 from recruitment_dashboard.hiring.rules import STAGES, can_open
 
-# Reveal limit per user (not per IP address: HR may share an office network).
-REVEAL_LIMIT = 20
-REVEAL_WINDOW_SECONDS = 10 * 60
 
 
 def require_screen(screen):
@@ -262,23 +260,28 @@ def mark_opened(reference=None):
     return {"stage": "Under review", "moved": True}
 
 
-def _check_reveal_limit():
-    key = frappe.cache.make_key(f"hiring:reveal:{frappe.session.user}")
-    frappe.cache.set(key, 0, ex=REVEAL_WINDOW_SECONDS, nx=True)
-    if frappe.cache.incrby(key, 1) > REVEAL_LIMIT:
-        frappe.throw("Too many reveals. Please wait a few minutes.", frappe.RateLimitExceededError)
-
-
 @frappe.whitelist(methods=["POST"])
-def reveal_personal(reference=None):
-    """Personal details for HR Admin and Manager only. Every call is recorded
-    (user, time, applicant, IP address) and limited per user."""
+def view_personal(reference=None):
+    """Personal details for HR Admin and Manager only, shown when the
+    applicant page opens (the Reveal button went on 2026-12-09). The view is
+    recorded (user, time, applicant, IP address) once per person, applicant
+    and day, so reloading the page does not fill the log. No limit: opening
+    applicants is normal work."""
     require_screen("applications")
     _require_any(rules.REVEAL_ROLES)
     name = applicants.find_name(reference)
-    _check_reveal_limit()
-    _record(name, "Personal details revealed", ip_address=getattr(frappe.local, "request_ip", None))
-    return applicants.personal_details(name)
+    today = getdate(now_datetime())
+    seen_today = frappe.db.exists("Hiring Event", {
+        "applicant": name,
+        "user": frappe.session.user,
+        "event": "Personal details viewed",
+        "creation": [">=", today],
+    })
+    if not seen_today:
+        _record(name, "Personal details viewed", ip_address=getattr(frappe.local, "request_ip", None))
+    details = applicants.personal_details(name)
+    details["recorded"] = not seen_today
+    return details
 
 
 # Ten or more digits in a row (ignoring spaces and dashes) look like a phone number.

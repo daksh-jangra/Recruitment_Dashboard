@@ -321,7 +321,7 @@ def applicant_view(name, roles):
             "talent_pool_consent": bool(doc.get("talent_pool_consent")),
         }
     if "personal" in sections:
-        # Values only through reveal_personal (recorded); here just that it exists.
+        # Values only through view_personal (recorded); here just that it exists.
         view["personal"] = {"hidden": True}
     if "qualifications" in sections:
         view["qualifications"] = [

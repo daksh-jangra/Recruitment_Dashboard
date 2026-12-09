@@ -41,7 +41,7 @@
    "fieldname": "event",
    "fieldtype": "Select",
    "label": "Event",
-   "options": "Stage changed\nNote added\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan\nInterview scheduled\nInterview changed\nInterview cancelled\nInterview restored\nInterview feedback given\nInterview decided\nInterview invitation sent\nEmail sent\nEmail held\nEmail withdrawn\nApplied again\nApplication deleted",
+   "options": "Stage changed\nNote added\nPersonal details viewed\nPersonal details revealed\nDocument opened\nDocument downloaded\nApplication record opened\nApplication record created\nDocument held by virus scan\nInterview scheduled\nInterview changed\nInterview cancelled\nInterview restored\nInterview feedback given\nInterview decided\nInterview invitation sent\nEmail sent\nEmail held\nEmail withdrawn\nApplied again\nApplication deleted",
    "reqd": 1,
    "in_list_view": 1
   },
