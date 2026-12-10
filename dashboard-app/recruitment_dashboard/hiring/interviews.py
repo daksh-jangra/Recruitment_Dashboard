@@ -15,6 +15,9 @@ for INTERVIEWER_ACCESS_DAYS after the last one.
 Emails contain only the reference, job role, round, date, time, type and
 place: never the applicant's name, contact details or documents. Each person
 gets their own email and calendar file, so no one sees another's address.
+Every HR Admin who is not on the panel gets a plain notice (no calendar file,
+no reminders) when an interview is scheduled, changed or cancelled, by anyone,
+themselves included (manager, 2026-12-10).
 """
 
 import math
@@ -250,6 +253,7 @@ def schedule(name, data):
     if values["send_invite"]:
         _invite_covers_reminders(doc)
         send_calendar(doc, "REQUEST", recipients=everyone(doc))
+    notify_hr(doc, "scheduled")
     return doc
 
 
@@ -288,6 +292,7 @@ def change(doc, data):
         if moved:
             _invite_covers_reminders(doc)
         send_calendar(doc, "REQUEST", recipients=everyone(doc))
+    notify_hr(doc, "changed")
     return doc
 
 
@@ -316,6 +321,8 @@ def cancel(doc, note=None, why=None, hold=False, tell_candidate=True):
     recipients = [r for r in everyone(doc) if tell_candidate or r[1] != "candidate"]
     send_calendar(doc, "CANCEL", recipients=recipients, send_after=send_after,
                   candidate_intro=CANDIDATE_NOT_NEEDED if why == "selected" else None)
+    # Held like the others after a rejection, so an undo withdraws it too.
+    notify_hr(doc, "cancelled", send_after=send_after)
     return doc
 
 
@@ -384,6 +391,7 @@ def restore_after_undo(name):
         again = [r for r in everyone(doc) if r[0] in told]
         if again:
             send_calendar(doc, "REQUEST", recipients=again, restored=True)
+        notify_hr(doc, "going ahead", only=told)
         restored += 1
     return restored
 
@@ -804,6 +812,57 @@ def _flush_soon():
     from recruitment_dashboard.hiring import notify
 
     notify.flush_soon()
+
+
+HR_NOTICE = {
+    "scheduled": "An interview has been scheduled.",
+    "changed": "An interview has been changed. The new details are below.",
+    "cancelled": "An interview has been cancelled.",
+    "going ahead": "An interview that was cancelled is going ahead as planned.",
+}
+
+
+def hr_recipients(doc):
+    """Email addresses of every enabled HR Admin who is not on this
+    interview's panel (people on the panel already get the invitation)."""
+    on_panel = set(panel(doc))
+    users = frappe.get_all("Has Role", filters={"parenttype": "User", "role": rules.ADMIN}, pluck="parent")
+    rows = frappe.get_all("User", filters={"name": ["in", users or [""]], "enabled": 1},
+                          fields=["name", "email"], order_by="name")
+    return [r.email or r.name for r in rows
+            if r.name not in on_panel and r.name not in (SYSTEM_USER, "Guest")]
+
+
+def notify_hr(doc, word, send_after=None, only=None):
+    """The HR notice (manager, 2026-12-10): one plain email per HR Admin not
+    on the panel, with the same details as the invitation and a link to the
+    applicant. Sent even when HR unticked "send invitation", since it is for
+    HR, not the candidate. only: send just to these addresses (an undone
+    rejection tells only those who heard about the cancellation)."""
+    recipients = hr_recipients(doc)
+    if only is not None:
+        recipients = [email for email in recipients if email in only]
+    if not recipients:
+        return 0
+    a = _applicant(doc.job_applicant)
+    lines = _lines(doc, a)
+    link = get_url(f"/hiring/applications/{a.reference_number}")
+    for email in recipients:
+        frappe.sendmail(
+            recipients=[email],
+            sender=_sender(),
+            subject=f"HR notice: interview {word}: {a.job_label} ({a.reference_number})",
+            message=_body(HR_NOTICE[word], lines, link),
+            reference_doctype=DOCTYPE,
+            reference_name=doc.name,
+            delayed=True,
+            send_after=send_after,
+        )
+    held = f" (sends at {send_after.strftime('%H:%M')} unless undone)" if send_after else ""
+    _event(doc.job_applicant, "Interview invitation sent", f"{word}: HR notice {len(recipients)}{held}")
+    if not send_after:
+        _flush_soon()
+    return len(recipients)
 
 
 REMINDER_FIELDS = (("day", "hr_remind_day", "hr_reminded_day"), ("hour", "hr_remind_hour", "hr_reminded_hour"))
