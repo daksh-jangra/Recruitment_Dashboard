@@ -97,7 +97,7 @@ decided). Those steps say so.
 | F1 | On an applicant in **Under review**, press **Shortlist**. Leave the email box ticked and confirm. | Stage: **Shortlisted**. A "shortlisted" email arrives for the applicant. | | |
 | F2 | Press **Schedule interview**. | The schedule form, with the candidate chosen. The **Round** list fits the job (Academics: Demo class, Panel; Sports: Skill trial, Panel; Technology: Technical, Panel; Operations: Panel). | | |
 | F3 | Try a start time that has already passed. | It is refused: "The start time has already passed". | | |
-| F4 | Pick today, starting in about 5 minutes, tick **Interviewer** and **Manager** under Interviewers, add a place, and press **Schedule and send**. | "Interview scheduled. Invitations are on their way." Stage: **Interview**. Invitations (with a calendar file) arrive for the applicant and each panel member. The applicant's has no panel names. | | |
+| F4 | Pick today, starting in about 5 minutes, tick **Interviewer** and **Manager** under Interviewers, add a place, and press **Schedule and send**. | "Interview scheduled. Invitations are on their way." Stage: **Interview**. Invitations (with a calendar file) arrive for the applicant and each panel member. The applicant's has no panel names. **Admin** (not on the panel) gets an "HR notice: interview scheduled" email, with no calendar file. | | |
 | F5 | As **Interviewer**, open **Interviews**. | The interview under **Upcoming**. | | |
 | F6 | As **Interviewer**, open the candidate. | Qualifications, experience, CV and certificates. **No** email, phone, salary, photo, notes, experience letters or Class X row. A line saying when your access ends. | | |
 | F7 | Once the interview's start time has passed, give each skill 1 to 5, choose **Recommend**, add a comment and press **Send feedback**. | "Thank you. Your feedback ... has been sent." The form goes away, so it cannot be sent twice. | | |
@@ -115,7 +115,7 @@ decided). Those steps say so.
 | G3 | As **Admin**, press **Undo rejection** and give a reason, within the 2 hours. | The applicant goes back to the earlier stage. The waiting email is never sent. | | |
 | G4 | Press **On hold** and confirm. | Stage: **On hold**. A **Back to ...** button appears. | | |
 | G5 | Press **Back to ...**. | The applicant returns to the stage before On hold. | | |
-| G6 | Schedule an interview, then on **Interviews** press **Cancel** and **Cancel interview**. | "Interview cancelled. Everyone invited has been told." The applicant and the panel get a cancellation email. | | |
+| G6 | Schedule an interview, then on **Interviews** press **Cancel** and **Cancel interview**. | "Interview cancelled. Everyone invited has been told." The applicant and the panel get a cancellation email. Every HR Admin not on the panel gets "HR notice: interview cancelled". | | |
 | G7 | After a round's feedback is in, press **Next round** under **Waiting for your decision**. | The schedule form opens with the candidate already chosen. Pick the next round (for example Panel). | | |
 
 ## H. What each role can and cannot do

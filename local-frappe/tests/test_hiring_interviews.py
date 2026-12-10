@@ -16,7 +16,10 @@ and not the screen:
     interview; opens the CV and certificates only;
   - feedback: panel members only, from the start time, once;
   - decisions: Select, Next round, Reject (HR Admin and HR Manager);
-  - our reminders, sent once each.
+  - our reminders, sent once each;
+  - the HR notice (2026-12-10): every HR Admin not on the panel gets a plain
+    email, without a calendar file, when an interview is scheduled, changed
+    or cancelled, also when they did it themselves or unticked the invitation.
 
 Uses two fake applicants it creates itself (SQF-<today>-IV0001/IV0002) and
 removes them afterwards. Fake data only.
@@ -140,13 +143,21 @@ def clear_mail():
     mail("/api/v1/messages", "DELETE")
 
 
-def wait_mail(count, timeout=90):
-    """Wait until Mailpit holds at least `count` messages; return them with bodies and .ics."""
+HR_NOTICE = "HR notice: interview "
+LAST_HR = []  # the HR notices from the last wait_mail()
+HR_ADMINS = []  # every enabled HR Admin's address, set in main()
+
+
+def wait_mail(count, timeout=90, hr=0):
+    """Wait until Mailpit holds at least `count` invitations, cancellations or
+    reminders and `hr` HR notices; return the former with bodies and .ics.
+    The HR notices (2026-12-10) are kept apart in LAST_HR."""
     end = time.time() + timeout
     data = {"messages": []}
     while time.time() < end:
         data = mail("/api/v1/messages?limit=200")
-        if len(data["messages"]) >= count:
+        notices = sum(1 for m in data["messages"] if m["Subject"].startswith(HR_NOTICE))
+        if len(data["messages"]) - notices >= count and notices >= hr:
             break
         # Our flush job runs right after the request; the scheduler is a fallback.
         db("import frappe.email.queue\nfrappe.email.queue.flush()\nfrappe.db.commit()")
@@ -161,7 +172,24 @@ def wait_mail(count, timeout=90):
         out.append({"to": [t["Address"] for t in full["To"]], "cc": full.get("Cc") or [], "bcc": full.get("Bcc") or [],
                     "subject": full["Subject"], "text": full.get("Text", ""), "html": full.get("HTML", ""), "ics": ics,
                     "attachments": [a["FileName"] for a in full.get("Attachments") or []]})
-    return out
+    LAST_HR[:] = [m for m in out if m["subject"].startswith(HR_NOTICE)]
+    return [m for m in out if not m["subject"].startswith(HR_NOTICE)]
+
+
+def hr_admins():
+    return db("""users = frappe.get_all('Has Role', filters={'parenttype': 'User', 'role': 'Hiring Admin'}, pluck='parent')
+result = sorted(frappe.get_all('User', filters=[['name', 'in', users or ['']], ['enabled', '=', 1], ['name', 'not in', ['Administrator', 'Guest']]], pluck='email'))""")
+
+
+def check_hr(label, word, expected, ref):
+    """The HR notices in LAST_HR: one per expected address, plain, with a link."""
+    got = sorted(t for m in LAST_HR for t in m["to"])
+    joined = " ".join(m["text"] + m["html"] for m in LAST_HR)
+    record(label, bool(expected) and got == sorted(expected)
+           and all(len(m["to"]) == 1 and not m["cc"] and not m["bcc"] and not m["attachments"]
+                   and m["subject"].startswith(f"{HR_NOTICE}{word}:") and ref in m["subject"]
+                   and f"/hiring/applications/{ref}" in m["html"] for m in LAST_HR)
+           and "Ivtest" not in joined, [(m["to"], m["subject"], m["attachments"]) for m in LAST_HR])
 
 
 def unfold(ics):
@@ -361,7 +389,7 @@ result = {'status': d.status, 'docstatus': d.docstatus, 'round': d.interview_rou
     ev = events(a, "Interview scheduled")
     record("scheduling recorded in the history", len(ev) == 1 and ev[0]["user"] == USERS[MANAGER], ev)
 
-    msgs = wait_mail(3)
+    msgs = wait_mail(3, hr=len(HR_ADMINS) - 1)
     ctx["first_mail"] = msgs
     to = sorted(t for m in msgs for t in m["to"])
     record("3 emails: candidate, Interviewer and HR Admin", to == sorted([EMAILS["a"], USERS[INTERVIEWER], USERS[ADMIN]]), to)
@@ -383,7 +411,12 @@ result = {'status': d.status, 'docstatus': d.docstatus, 'round': d.interview_rou
     cand_mail = [m for m in msgs if m["to"] == [EMAILS["a"]]]
     record("candidate's email has no sign-in link", cand_mail and "/hiring" not in cand_mail[0]["html"])
     ev = events(a, "Interview invitation sent")
-    record("invitations recorded with counts only", ev and ev[-1]["detail"] == "scheduled: candidate 1, interviewers 2", ev)
+    inv = [e for e in ev if "HR notice" not in (e["detail"] or "")]
+    record("invitations recorded with counts only", inv and inv[-1]["detail"] == "scheduled: candidate 1, interviewers 2", ev)
+    others = [e for e in HR_ADMINS if e != USERS[ADMIN]]
+    check_hr("HR notice 'scheduled' to every HR Admin not on the panel (not the HR Admin on it), no calendar file",
+             "scheduled", others, a)
+    record("…recorded with a count only", any(e["detail"] == f"scheduled: HR notice {len(others)}" for e in ev), ev)
 
     # A second round tomorrow (Panel), only the Interviewer.
     tomorrow = str(date.fromisoformat(TODAY) + timedelta(days=1))
@@ -548,7 +581,8 @@ def test_change_cancel(b, refs, ctx):
     clear_mail()
     s, _m = post(b[MANAGER], "change_interview", dict(base, interview=iv))
     record("HR Manager changes the time and removes HR Manager from the panel", s == 200, (s, _m))
-    msgs = wait_mail(3)
+    msgs = wait_mail(3, hr=len(HR_ADMINS))
+    check_hr("HR notice 'changed' to every HR Admin (none on this panel)", "changed", HR_ADMINS, a)
     by = {m["to"][0]: m for m in msgs}
     record("removed panel member gets a cancellation", USERS[MANAGER] in by and "METHOD:CANCEL" in by[USERS[MANAGER]]["ics"], list(by))
     record("candidate and Interviewer get the update (SEQUENCE:1, new time)",
@@ -604,7 +638,8 @@ result = [I.reminder_when('day', datetime(2026, 12, 4, 15, 0), now), I.reminder_
     record("Auditor cannot cancel", s == 403, s)
     s, _m = post(b[ADMIN], "cancel_interview", {"interview": iv})
     record("HR Admin cancels the interview", s == 200, s)
-    msgs = wait_mail(2)
+    msgs = wait_mail(2, hr=len(HR_ADMINS))
+    check_hr("HR notice 'cancelled' to every HR Admin, the one who cancelled included", "cancelled", HR_ADMINS, a)
     record("everyone invited gets a cancellation (METHOD:CANCEL, STATUS:CANCELLED)",
            sorted(m["to"][0] for m in msgs) == sorted([EMAILS["a"], USERS[INTERVIEWER]])
            and all("METHOD:CANCEL" in m["ics"] and "STATUS:CANCELLED" in m["ics"] for m in msgs), [m["to"] for m in msgs])
@@ -714,15 +749,18 @@ frappe.db.set_value('Job Applicant', P['r'], {'hr_stage': P['s'], 'status': 'Ope
 frappe.db.commit()""", r=ref, s=stage)
 
 
-def held_cancellations(iv):
-    """Unsent emails for an interview that wait for later: recipients and minutes until they go."""
+def held_cancellations(iv, hr=False):
+    """Unsent emails for an interview that wait for later: recipients and minutes until they go.
+    hr=True: the HR notices only; otherwise everything else."""
     return db("""from frappe.utils import now_datetime
 result = []
 for q in frappe.get_all('Email Queue', filters={'reference_doctype': 'Interview', 'reference_name': P['i'], 'status': 'Not Sent'},
-                        fields=['name', 'send_after']):
+                        fields=['name', 'send_after', 'message']):
+    if P['hr'] != ('HR notice: interview' in (q.message or '')):
+        continue
     if q.send_after and q.send_after > now_datetime():
         result.append({'recipients': frappe.get_all('Email Queue Recipient', filters={'parent': q.name}, pluck='recipient'),
-                       'minutes': round((q.send_after - now_datetime()).total_seconds() / 60)})""", i=iv)
+                       'minutes': round((q.send_after - now_datetime()).total_seconds() / 60)})""", i=iv, hr=hr)
 
 
 def interview_state(iv):
@@ -767,6 +805,9 @@ def test_moves_and_open_interviews(b, refs, ctx):
     q = held_cancellations(ahead)
     record("the panel's cancellation waits 2 hours; nothing to the candidate",
            len(q) == 1 and q[0]["recipients"] == [USERS[INTERVIEWER]] and 110 <= q[0]["minutes"] <= 121, q)
+    q = held_cancellations(ahead, hr=True)
+    record("the HR notice of the cancellation waits 2 hours too",
+           sorted(r for x in q for r in x["recipients"]) == HR_ADMINS and all(110 <= x["minutes"] <= 121 for x in q), q)
     row, _o = row_for(b, bref, done)
     record("the past interview shows as closed, cannot be decided or changed",
            row.get("status") == "Closed (candidate Rejected)" and not row.get("can_decide") and not row.get("can_change"), row)
@@ -784,6 +825,7 @@ def test_moves_and_open_interviews(b, refs, ctx):
     record("the cancelled interview is back", interview_state(ahead)["hr_cancelled"] == 0
            and not interview_state(ahead)["hr_cancel_reason"], interview_state(ahead))
     record("the waiting cancellation was withdrawn", held_cancellations(ahead) == [], held_cancellations(ahead))
+    record("…and so was the waiting HR notice", held_cancellations(ahead, hr=True) == [], held_cancellations(ahead, hr=True))
     time.sleep(3)
     db("import frappe.email.queue\nfrappe.email.queue.flush()\nfrappe.db.commit()")
     record("nobody received anything", mail("/api/v1/messages?limit=5")["messages_count"] == 0)
@@ -795,13 +837,15 @@ def test_moves_and_open_interviews(b, refs, ctx):
     place(ahead, 60)
     clear_mail()
     s, _m = move(b[ADMIN], bref, "Rejected", "Interview", reason="Position filled", send_email="1")
-    msgs = wait_mail(2)
+    msgs = wait_mail(2, hr=len(HR_ADMINS))
+    check_hr("…and HR gets the 'cancelled' notice straight away", "cancelled", HR_ADMINS, bref)
     by = {m["to"][0]: m for m in msgs if "METHOD:CANCEL" in m["ics"]}
     record("interview within 2 hours: panel and candidate get the cancellation straight away",
            sorted(by) == sorted([EMAILS["b"], USERS[INTERVIEWER]]), [m["subject"] for m in msgs])
     clear_mail()
     s, _m = move(b[ADMIN], bref, "undo", "Rejected", details="Rejected by mistake")
-    msgs = wait_mail(2)
+    msgs = wait_mail(2, hr=len(HR_ADMINS))
+    check_hr("undo after HR was told: HR gets 'going ahead'", "going ahead", HR_ADMINS, bref)
     record("undo after they were told: both get a new invitation (going ahead)",
            sorted(m["to"][0] for m in msgs) == sorted([EMAILS["b"], USERS[INTERVIEWER]])
            and all("METHOD:REQUEST" in m["ics"] and "going ahead" in m["subject"] for m in msgs),
@@ -821,7 +865,8 @@ def test_moves_and_open_interviews(b, refs, ctx):
            interview_state(done)["docstatus"] == 1 and interview_state(done)["status"] == "Cleared", interview_state(done))
     record("the interview ahead is cancelled (marked: candidate selected)",
            interview_state(ahead)["hr_cancelled"] == 1 and interview_state(ahead)["hr_cancel_reason"] == "selected", interview_state(ahead))
-    msgs = wait_mail(2)
+    msgs = wait_mail(2, hr=len(HR_ADMINS))
+    check_hr("…and HR gets the 'cancelled' notice", "cancelled", HR_ADMINS, bref)
     cand = [m for m in msgs if m["to"][0] == EMAILS["b"]]
     record("everyone is told now; the candidate hears it is no longer needed",
            len(msgs) == 2 and bool(cand) and "no longer needed" in cand[0]["text"] + cand[0]["html"], [m["subject"] for m in msgs])
@@ -889,7 +934,9 @@ result = [str(t.date()), t.strftime('%H:%M'), (t + timedelta(minutes=10)).strfti
         record("booked 30 minutes ahead without an invitation: reminders still waiting",
                s == 200 and flags(iv) == {"hr_reminded_day": 0, "hr_reminded_hour": 0}, (s, m, iv and flags(iv)))
         run_reminders()
-        msgs = wait_mail(2)
+        msgs = wait_mail(2, hr=len(HR_ADMINS))
+        check_hr("'send invitation' unticked: HR still gets the notice, the HR Admin who booked it included",
+                 "scheduled", HR_ADMINS, bref)
         mine = [m["subject"] for m in msgs if bref in m["subject"]]
         record("…so the reminder is their only email, saying the minutes left",
                len(mine) == 2 and all(re.search(r"^Reminder: interview in \d+ minutes \(", x) for x in mine), mine)
@@ -941,6 +988,7 @@ def main():
         print(f"Mailpit not reachable at {MAILPIT}: {exc}")
         return 1
     refs = setup(create=True)
+    HR_ADMINS[:] = hr_admins()
     ctx = {}
     try:
         b = {role: signed_in(role) for role in (ADMIN, MANAGER, INTERVIEWER, AUDITOR)}
