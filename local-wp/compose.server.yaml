@@ -20,7 +20,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 384M  # PHP may use 256M for one upload, plus Apache
 networks:
   default:
     ipam:
