@@ -4,7 +4,7 @@ Read this first. Guides 1 to 9 were written before the final set-up was
 decided; this guide says what was actually built, where each piece lives,
 how to update it, how to put it back, and what is still open.
 
-Dashboard app **0.3.20**, form plugin **0.6.5**.
+Dashboard app **0.3.20**, form plugin **0.6.6**.
 
 Server addresses, SSH ports and passwords are **not** written here (this
 repository is public). They are kept with staff (guide 4). Below,
@@ -211,9 +211,6 @@ signed in.
 - **No automatic backups** of the dashboard. They were left out on
   2026-12-04; guide 7 sets them up. Until then a server failure would lose
   applications and HR notes.
-- **Privacy note** at the bottom of the form still says
-  "(DRAFT: to be approved by HR.)". HR approves the wording, then a developer
-  removes "DRAFT" (`includes/class-sqf-form.php`).
 - **Failure alert email** from the form is not set up on this server (see
   "Are applications stuck?"). Setting up email for the form (guide 6 values
   in `local-wp`) would make failed deliveries reach a staff inbox.

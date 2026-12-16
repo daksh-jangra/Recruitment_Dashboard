@@ -632,7 +632,7 @@ final class SQF_Form {
 		self::checkbox( 'declaration_accept', 'I accept the declaration above', $v, $errors, null, null, null, 'always' );
 		self::signature( $errors );
 		self::checkbox( 'talent_pool', SQF_Config::TALENT_POOL_TEXT, $v, $errors );
-		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or for 24 months if you tick the box above. To ask for your data to be deleted, contact our HR team. <strong>(DRAFT: to be approved by HR.)</strong></p></div>';
+		echo '<div class="sqf-privacy"><h3>How we use your information</h3><p>Sequoia Fitness and Sports Technology uses the information and documents you submit only to assess your application. They are kept for 12 months after a decision, or for 24 months if you tick the box above. To ask for your data to be deleted, contact our HR team.</p></div>';
 		self::fieldset_close();
 
 		echo '<div class="sqf-actions"><button type="submit" class="sqf-submit">Submit application</button></div>';
