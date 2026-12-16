@@ -52,7 +52,7 @@ t_ok( (bool) preg_match( '/<select id="sqf-q-class_x-year" name="q\[class_x\]\[y
 t_ok( false !== strpos( $r['body'], '<p class="sqf-required-note">Fields marked <span class="sqf-star">*</span> are required.</p>' ), 'the form explains that * means required' );
 t_ok( false === strpos( $r['body'], '(required)' ), 'no "(required)" words left; asterisks are used instead' );
 t_ok( ! preg_match( '/\x{2014}|&mdash;|&#8212;/u', $r['body'] ), 'the form shows no long em dashes' );
-t_ok( false === strpos( $r['body'], 'DRAFT &#8211;' ) && false !== strpos( $r['body'], '(DRAFT: to be approved by HR.)' ), 'privacy note uses a colon, not a dash' );
+t_ok( false === strpos( $r['body'], 'DRAFT' ) && false !== strpos( $r['body'], 'To ask for your data to be deleted, contact our HR team.</p>' ), 'privacy note shown without the DRAFT label (removed 2026-12-16)' );
 t_ok( false !== strpos( $r['body'], '>Head Coach - Archery</option>' ), 'job titles show a normal dash, even on a block theme that prettifies dashes' );
 t_ok( false === strpos( $r['body'], 'mark sheets (file 2)' ) && false === strpos( $r['body'], 'name="doc_experience_1"' ), 'the old Documents-section mark sheet and experience letter boxes are gone' );
 t_eq( preg_match_all( '/<input type="file"[^>]*name="proof_(q_|qa_|exp_)/', $r['body'] ), 21, 'one proof upload under each qualification (6 + 5 extra) and each job (10)' );
