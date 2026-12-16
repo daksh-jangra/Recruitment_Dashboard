@@ -95,7 +95,7 @@ try:
         frappe.db.rollback()
         raise SystemExit("Stopped: the account did not come out as an HR-screen-only account; ask a developer")
     frappe.db.commit()
-    user.reset_password(send_email=True)
+    user._reset_password(send_email=True)  # Frappe 15: the method is _reset_password
     frappe.db.commit()
     print("Created, with one role. A 'set your password' email was sent.")
 finally:
@@ -125,6 +125,12 @@ Tell the person (in person or by phone, not in a shared document):
 
 If they lose the email, they can use **Forgot password?** on the sign-in
 page (at most 3 times an hour).
+
+**Always use the newest "Password Reset" email.** Each new one cancels the
+link in the one before, and an old link shows "Invalid Link". Gmail puts
+these emails in one conversation (same subject), so when several accounts
+use one mailbox (for example `name+admin@` and `name+manager@` while
+testing), check the "to" line of the message before clicking.
 
 **Check it worked:** they land on the HR screen and see only their role's
 menu (HR Admin: Home, Applications, Interviews, Audit log, Settings). An HR
