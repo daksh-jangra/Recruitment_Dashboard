@@ -14,8 +14,12 @@
 	// careers page checks that the message comes from this site.
 	if (window.parent !== window && document.body.classList.contains('sqf-embedded')) {
 		var lastHeight = 0;
+		// Measure the form itself, not the whole document: theme styles and
+		// hidden helpers can make the document taller than the form, and that
+		// height would then feed back into the frame (2026-12-16).
 		var sendHeight = function () {
-			var h = Math.ceil(document.documentElement.scrollHeight);
+			var box = document.querySelector('.sqf-apply') || document.body;
+			var h = Math.ceil(box.getBoundingClientRect().bottom + window.pageYOffset + 32);
 			if (h !== lastHeight) {
 				lastHeight = h;
 				window.parent.postMessage({ sqf: 'height', height: h }, '*');
