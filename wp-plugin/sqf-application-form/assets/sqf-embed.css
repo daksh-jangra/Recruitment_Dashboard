@@ -1,0 +1,201 @@
+/*
+ * The form's look inside the company careers page (seqfast.com/new_data,
+ * 2026-12-16). Loaded only when SQF_EMBED_ORIGINS is set. Colours, fonts and
+ * sizes are copied from that site's site.css so the form matches it. Styling
+ * only: nothing here changes what the form asks or checks.
+ */
+body.sqf-embedded {
+	--seq-blue: #0a87cd;
+	--seq-blue-ink: #006fa8;
+	--seq-green-ink: #00803c;
+	--seq-red: #e60a00;
+	--seq-red-ink: #c40900;
+	--seq-ink: #111111;
+	--seq-ink-2: #2b2b2b;
+	--seq-muted: #5c5c5c;
+	--seq-line: #d9d9d9;
+	--seq-line-2: #c9c9c9;
+	--seq-surface: #f5f5f2;
+	--seq-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+	--seq-body: "Barlow", "Helvetica Neue", Arial, sans-serif;
+	font-family: var(--seq-body);
+	color: var(--seq-ink);
+	-webkit-font-smoothing: antialiased;
+}
+
+body.sqf-embedded .sqf-apply {
+	--sqf-text: var(--seq-ink);
+	--sqf-muted: var(--seq-muted);
+	--sqf-border: var(--seq-line-2);
+	--sqf-brand: #000000;
+	--sqf-brand-dark: var(--seq-blue-ink);
+	--sqf-focus: var(--seq-blue);
+	--sqf-error: var(--seq-red-ink);
+	--sqf-panel: var(--seq-surface);
+	--sqf-radius: 4px;
+	font-family: var(--seq-body);
+	font-size: 16px;
+	line-height: 1.55;
+}
+
+/* Headings: tall condensed capitals, like "EDUCATION" on the careers page. */
+body.sqf-embedded .sqf-apply h2,
+body.sqf-embedded .sqf-apply h3 {
+	font-family: var(--seq-display);
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: .01em;
+	line-height: 1.05;
+}
+body.sqf-embedded .sqf-apply .sqf-section {
+	border-top: 0;
+	padding-top: 4px;
+	margin-bottom: 36px;
+}
+body.sqf-embedded .sqf-apply .sqf-section > legend {
+	width: 100%;
+	padding: 0;
+	margin-bottom: 14px;
+}
+body.sqf-embedded .sqf-apply .sqf-section > legend > .sqf-section-title {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	font-family: var(--seq-display);
+	font-weight: 700;
+	font-size: 1.6rem;
+	text-transform: uppercase;
+	letter-spacing: .02em;
+	line-height: 1;
+}
+body.sqf-embedded .sqf-apply .sqf-section > legend > .sqf-section-title::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	background: var(--seq-line);
+}
+
+/* Intro, declaration and privacy notes: soft grey panel, Sequoia blue edge. */
+body.sqf-embedded .sqf-apply .sqf-intro,
+body.sqf-embedded .sqf-apply .sqf-declaration,
+body.sqf-embedded .sqf-apply .sqf-privacy {
+	background: var(--seq-surface);
+	border-left: 4px solid var(--seq-blue);
+	border-radius: 0 8px 8px 0;
+	padding: 18px 20px;
+}
+
+/* Labels and hints. */
+body.sqf-embedded .sqf-apply label { font-weight: 500; color: var(--seq-ink-2); font-size: .95rem; margin-bottom: 6px; }
+body.sqf-embedded .sqf-apply .sqf-check label { font-size: 1rem; }
+body.sqf-embedded .sqf-apply .sqf-hint { color: var(--seq-muted); font-size: .9rem; }
+body.sqf-embedded .sqf-apply .sqf-star { color: var(--seq-red); }
+
+/* Boxes: light grey border, rounded corners, blue ring when typing. */
+body.sqf-embedded .sqf-apply input[type="text"],
+body.sqf-embedded .sqf-apply input[type="email"],
+body.sqf-embedded .sqf-apply input[type="tel"],
+body.sqf-embedded .sqf-apply input[type="date"],
+body.sqf-embedded .sqf-apply input[type="month"],
+body.sqf-embedded .sqf-apply select,
+body.sqf-embedded .sqf-apply textarea {
+	min-height: 48px;
+	padding: 12px 14px;
+	border: 1px solid var(--seq-line-2);
+	border-radius: 4px;
+	font-family: var(--seq-body);
+	font-size: 16px;
+	color: var(--seq-ink);
+	background-color: #fff;
+	transition: border-color .2s, box-shadow .2s;
+}
+body.sqf-embedded .sqf-apply .sqf-table input[type="text"],
+body.sqf-embedded .sqf-apply .sqf-table input[type="month"],
+body.sqf-embedded .sqf-apply .sqf-table select { min-height: 44px; padding: 8px 10px; }
+body.sqf-embedded .sqf-apply input:focus,
+body.sqf-embedded .sqf-apply select:focus,
+body.sqf-embedded .sqf-apply textarea:focus {
+	border-color: var(--seq-blue);
+	box-shadow: 0 0 0 3px rgba(10, 135, 205, .18);
+	outline: 2px solid var(--seq-blue) !important;
+	outline-offset: 1px;
+}
+body.sqf-embedded .sqf-apply input[type="checkbox"] { accent-color: var(--seq-blue); }
+
+/* Two columns for the simple fields, using the full width. */
+@media (min-width: 761px) {
+	body.sqf-embedded .sqf-apply .sqf-cols-2 { max-width: none; }
+}
+
+/* Tables: clean header row, hairlines instead of black rules. */
+body.sqf-embedded .sqf-apply .sqf-table thead th {
+	font-family: var(--seq-body);
+	font-weight: 600;
+	font-size: .85rem;
+	color: var(--seq-ink-2);
+	background: var(--seq-surface);
+	border-bottom: 1px solid var(--seq-line-2);
+}
+body.sqf-embedded .sqf-apply .sqf-table tbody tr > * { border-bottom: 1px solid var(--seq-line); }
+@media (max-width: 760px) {
+	body.sqf-embedded .sqf-apply .sqf-table tbody tr { border-color: var(--seq-line); border-radius: 10px; }
+}
+
+/* File boxes: dashed, like "Upload your CV" on the careers page. */
+.sqf-js body.sqf-embedded .sqf-apply .sqf-attach {
+	border: 2px dashed var(--seq-line);
+	border-radius: 10px;
+	background: var(--seq-surface);
+	color: var(--seq-ink-2);
+	font-weight: 600;
+	min-height: 44px;
+	padding: 8px 14px;
+	transition: border-color .2s;
+}
+.sqf-js body.sqf-embedded .sqf-apply .sqf-attach:hover { border-color: var(--seq-blue); }
+.sqf-js body.sqf-embedded .sqf-apply .sqf-attach.sqf-attached { border-style: solid; border-color: var(--seq-green-ink); color: var(--seq-green-ink); background: #e6f6ed; }
+body.sqf-embedded .sqf-apply input[type="file"] {
+	width: 100%;
+	padding: 18px;
+	border: 2px dashed var(--seq-line);
+	border-radius: 12px;
+	background: var(--seq-surface);
+	font-family: var(--seq-body);
+}
+.sqf-js body.sqf-embedded .sqf-apply .sqf-attach input[type="file"] { padding: 0; border: 0; }
+
+/* Signature pad. */
+body.sqf-embedded .sqf-apply .sqf-sig-canvas { border: 2px dashed var(--seq-line-2); border-radius: 10px; }
+
+/* Buttons: black like "Upload your profile" on the careers page. */
+body.sqf-embedded .sqf-apply .sqf-submit {
+	background: #000;
+	border: 1px solid #000;
+	color: #fff;
+	font-family: var(--seq-body);
+	font-weight: 600;
+	font-size: 1rem;
+	letter-spacing: .02em;
+	padding: 14px 28px;
+	border-radius: 4px;
+}
+body.sqf-embedded .sqf-apply .sqf-submit:hover { background: #222; border-color: #222; }
+body.sqf-embedded .sqf-apply .sqf-secondary {
+	font-family: var(--seq-body);
+	font-weight: 600;
+	border: 1px solid var(--seq-line-2);
+	border-radius: 4px;
+	background: #fff;
+}
+body.sqf-embedded .sqf-apply .sqf-secondary:hover { border-color: var(--seq-ink); }
+body.sqf-embedded .sqf-apply .sqf-link { color: var(--seq-blue-ink); }
+body.sqf-embedded .sqf-apply .sqf-row-remove:hover { color: var(--seq-red-ink); }
+
+/* Errors and the confirmation. */
+body.sqf-embedded .sqf-apply .sqf-error-summary { border: 2px solid var(--seq-red-ink); border-radius: 8px; background: #fde7e6; }
+body.sqf-embedded .sqf-apply .sqf-confirmation {
+	border-left: 4px solid var(--seq-green-ink);
+	border-radius: 0 8px 8px 0;
+	background: var(--seq-surface);
+	padding: 20px 24px;
+}
