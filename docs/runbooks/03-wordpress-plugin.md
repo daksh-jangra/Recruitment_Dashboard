@@ -1,5 +1,11 @@
 # 3. WordPress plugin on the live website
 
+> **As built (2026-12-16):** the form was **not** put on the website's
+> WordPress. It runs on the dashboard server at `https://hiring.seqfast.com/apply/`
+> and is shown inside the careers page on seqfast.com. See
+> [10-as-built.md](10-as-built.md). This guide is kept for a later move of
+> the form onto the website.
+
 Installs our application form plugin (`wp-plugin/sqf-application-form`,
 version 0.6.0) on the live website, so it can send applications to the
 dashboard.
