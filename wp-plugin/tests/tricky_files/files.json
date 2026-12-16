@@ -35,6 +35,11 @@
     "accepted": true
   },
   {
+    "name": "wrong-offsets.pdf",
+    "mime": "application/pdf",
+    "accepted": true
+  },
+  {
     "name": "script-on-open.pdf",
     "mime": "application/pdf",
     "accepted": false
@@ -51,6 +56,21 @@
   },
   {
     "name": "xfa-in-object-stream.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "no-pages.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "cut-off-mid-object.pdf",
+    "mime": "application/pdf",
+    "accepted": false
+  },
+  {
+    "name": "garbage-inside.pdf",
     "mime": "application/pdf",
     "accepted": false
   },
