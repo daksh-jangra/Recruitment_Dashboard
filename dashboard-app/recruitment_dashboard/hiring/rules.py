@@ -20,12 +20,21 @@ ROLE_LABELS = {
     "Hiring Interviewer": "Interviewer",
     "Hiring Auditor": "Auditor",
 }
-HIRING_ROLES = tuple(ROLE_LABELS)
-
 ADMIN = "Hiring Admin"
 MANAGER = "Hiring Manager"
 INTERVIEWER = "Hiring Interviewer"
 AUDITOR = "Hiring Auditor"
+
+# Director (2026-12-16): the Boss is shown as "Director" with exactly the HR
+# Admin's powers. A Director account has BOTH roles: Hiring Admin gives every
+# permission, Hiring Director only changes the label on screen. Hiring
+# Director alone gives nothing (it is not counted by hiring_roles), so an
+# account missing Hiring Admin stays locked out rather than half working.
+DIRECTOR = "Hiring Director"
+DIRECTOR_LABEL = "Director"
+
+# Every role this app creates and lists (setup, HR team, audit filter).
+HIRING_ROLES = tuple(ROLE_LABELS) + (DIRECTOR,)
 
 # Screen key -> (address, menu label)
 SCREENS = {
@@ -106,12 +115,16 @@ _API_METHOD = "/api/method/"
 
 
 def hiring_roles(roles):
-    """The user's HR-screen roles, highest first."""
+    """The user's HR-screen roles that grant access, highest first
+    (Hiring Director is only a label, see DIRECTOR)."""
     roles = set(roles or ())
-    return [role for role in HIRING_ROLES if role in roles]
+    return [role for role in ROLE_LABELS if role in roles]
 
 
 def role_label(roles):
+    roles = set(roles or ())
+    if DIRECTOR in roles and ADMIN in roles:
+        return DIRECTOR_LABEL
     found = hiring_roles(roles)
     return ROLE_LABELS[found[0]] if found else ""
 

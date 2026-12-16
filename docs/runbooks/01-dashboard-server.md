@@ -430,7 +430,7 @@ Says the scheduler is enabled for the site and lists the workers.
 docker compose exec -T backend env/bin/python -c 'import frappe, erpnext, hrms, recruitment_dashboard as r; print(frappe.__version__, erpnext.__version__, hrms.__version__, r.__version__)'
 ```
 
-**Check it worked:** `15.130.0 15.128.0 15.64.11 0.3.19`.
+**Check it worked:** `15.130.0 15.128.0 15.64.11 0.3.20`.
 
 ```bash
 docker compose exec -T backend env/bin/python -c 'from recruitment_dashboard.hiring import scanner; print(scanner.version())'

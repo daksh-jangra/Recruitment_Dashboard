@@ -24,17 +24,21 @@ The screen shows the short name; the system uses the long name.
 | Role on screen | System name | Who (decided in phase 4) |
 |---|---|---|
 | HR Admin | `Hiring Admin` | HR |
-| HR Manager | `Hiring Manager` | The Boss, the admin manager |
+| Director | `Hiring Admin` + `Hiring Director` | The Boss (decided 2026-12-16) |
+| HR Manager | `Hiring Manager` | The admin manager |
 | Interviewer | `Hiring Interviewer` | A separate interview-taker account (person not named yet) |
 | Auditor | `Hiring Auditor` | Nobody yet |
 
 What each role can do is in `docs/design.md`, section "Roles". In short:
 HR Admin can do everything on the HR screen, including Settings, undoing a
-rejection and deleting on request. HR Manager can do the daily work but not
+rejection and deleting on request. A Director is an HR Admin shown as
+"Director": exactly the same powers and the same emails (including the
+interview notices to every HR Admin). `Hiring Director` on its own gives no
+access; it only changes the label, so a Director always has both roles. HR Manager can do the daily work but not
 those three. Interviewer only sees their own interviews. Auditor can look but
 not change anything, and never sees personal details or salary.
 
-Give each person exactly one role.
+Give each person exactly one role (a Director: the two roles above).
 
 ---
 
@@ -62,7 +66,7 @@ history). The second creates the account and sends the "set your password"
 email.
 
 ```bash
-read -r -p "Work email: " HR_EMAIL; read -r -p "First name: " HR_FIRST; read -r -p "Last name: " HR_LAST; read -r -p "Role (Hiring Admin, Hiring Manager, Hiring Interviewer or Hiring Auditor): " HR_ROLE; export HR_EMAIL HR_FIRST HR_LAST HR_ROLE
+read -r -p "Work email: " HR_EMAIL; read -r -p "First name: " HR_FIRST; read -r -p "Last name: " HR_LAST; read -r -p "Role (Hiring Admin, Director, Hiring Manager, Hiring Interviewer or Hiring Auditor): " HR_ROLE; export HR_EMAIL HR_FIRST HR_LAST HR_ROLE
 ```
 
 ```bash
@@ -71,7 +75,9 @@ import os
 os.chdir("/home/frappe/frappe-bench/sites")
 import frappe
 
-ROLES = ("Hiring Admin", "Hiring Manager", "Hiring Interviewer", "Hiring Auditor")
+ROLES = {"Hiring Admin": ["Hiring Admin"], "Director": ["Hiring Admin", "Hiring Director"],
+         "Hiring Manager": ["Hiring Manager"], "Hiring Interviewer": ["Hiring Interviewer"],
+         "Hiring Auditor": ["Hiring Auditor"]}
 frappe.init(site=os.environ["FRAPPE_SITE_NAME"], sites_path=".")
 frappe.connect()
 try:
@@ -79,6 +85,7 @@ try:
     email = os.environ["HR_EMAIL"].strip().lower()
     if role not in ROLES:
         raise SystemExit("Stopped: the role must be one of " + ", ".join(ROLES))
+    wanted = ROLES[role]
     if frappe.db.exists("User", email):
         raise SystemExit("Stopped: an account with this email already exists")
     user = frappe.new_doc("User")
@@ -88,10 +95,10 @@ try:
     user.enabled = 1
     user.send_welcome_email = 0
     user.flags.no_welcome_mail = True
-    user.set("roles", [{"role": role}])
+    user.set("roles", [{"role": r} for r in wanted])
     user.insert()
     user.reload()
-    if user.user_type != "Website User" or {r.role for r in user.roles} != {role}:
+    if user.user_type != "Website User" or {r.role for r in user.roles} != set(wanted):
         frappe.db.rollback()
         raise SystemExit("Stopped: the account did not come out as an HR-screen-only account; ask a developer")
     frappe.db.commit()
@@ -183,7 +190,8 @@ longer sign in, and **Settings > HR team** shows them as not active.
 Nothing needs to be disabled. As Administrator in Desk
 (`https://<DASHBOARD_HOST>/app/user`), open the person, remove the old role
 and tick the new one under **Roles**, and save. Keep exactly one of the four
-Hiring roles, and no other role.
+Hiring roles, and no other role. For a Director, tick both `Hiring Admin` and
+`Hiring Director`.
 
 **Check it worked:** after signing in again, the person sees the new role's
 menu.

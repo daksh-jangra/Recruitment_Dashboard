@@ -78,11 +78,14 @@ def _applicant(name):
 
 def panel_users():
     """Enabled users who may sit on a panel: (user, full name, role label)."""
-    rows = frappe.get_all("Has Role", filters={"parenttype": "User", "role": ["in", list(rules.PANEL_ROLES)]},
+    # Hiring Director is read too, only so a Director is labelled "Director".
+    rows = frappe.get_all("Has Role", filters={"parenttype": "User",
+                                               "role": ["in", list(rules.PANEL_ROLES) + [rules.DIRECTOR]]},
                           fields=["parent", "role"])
     roles = {}
     for r in rows:
         roles.setdefault(r.parent, set()).add(r.role)
+    roles = {user: found for user, found in roles.items() if found & rules.PANEL_ROLES}
     users = frappe.get_all("User", filters={"name": ["in", list(roles) or [""]], "enabled": 1},
                            fields=["name", "full_name"], order_by="full_name")
     return [{"user": u.name, "name": u.full_name or u.name, "role": rules.role_label(roles[u.name])} for u in users]

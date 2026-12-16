@@ -35,6 +35,30 @@ class RoleTests(unittest.TestCase):
             {ADMIN: "HR Admin", MANAGER: "HR Manager", INTERVIEWER: "Interviewer", AUDITOR: "Auditor"},
         )
 
+    def test_director_is_an_hr_admin_shown_as_director(self):
+        director = [rules.ADMIN, rules.DIRECTOR]
+        self.assertEqual(rules.role_label(director), "Director")
+        self.assertEqual(rules.role_label(list(reversed(director)) + ["All"]), "Director")
+        # Exactly the HR Admin's menu and powers.
+        self.assertEqual(rules.menu_for(director), rules.menu_for([rules.ADMIN]))
+        self.assertEqual(rules.applicant_sections(director), rules.applicant_sections([rules.ADMIN]))
+        for allowed in (rules.UNDO_REJECT_ROLES, rules.REGENERATE_ROLES, rules.STAGE_ROLES, rules.REVEAL_ROLES):
+            self.assertTrue(rules.has_any(director, allowed))
+        self.assertTrue(rules.can_open("settings", director))
+        # The role is created and listed with the others, under its own name.
+        self.assertIn(rules.DIRECTOR, rules.HIRING_ROLES)
+        self.assertNotIn(rules.DIRECTOR, rules.ROLE_LABELS)
+
+    def test_director_alone_gives_no_access(self):
+        alone = [rules.DIRECTOR]
+        self.assertEqual(rules.hiring_roles(alone), [])
+        self.assertEqual(rules.role_label(alone), "")
+        self.assertEqual(rules.menu_for(alone), [])
+        self.assertFalse(rules.can_open("home", alone))
+        self.assertFalse(rules.has_any(alone, rules.STAGE_ROLES))
+        # The label never turns a Manager into a "Director".
+        self.assertEqual(rules.role_label([rules.MANAGER, rules.DIRECTOR]), "HR Manager")
+
     def test_menus_match_the_approved_plan(self):
         def keys(roles):
             return [key for key, _path, _label in rules.menu_for(roles)]
