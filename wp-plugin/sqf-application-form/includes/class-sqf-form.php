@@ -75,6 +75,11 @@ final class SQF_Form {
 		}
 		wp_enqueue_style( 'sqf-form', plugins_url( 'assets/sqf-form.css', SQF_PLUGIN_FILE ), array(), SQF_PLUGIN_VERSION );
 		wp_enqueue_script( 'sqf-form', plugins_url( 'assets/sqf-form.js', SQF_PLUGIN_FILE ), array(), SQF_PLUGIN_VERSION, array( 'in_footer' => true ) );
+		if ( self::embed_origins() ) {
+			// Inside the careers page: its Barlow fonts and look (2026-12-16).
+			wp_enqueue_style( 'sqf-embed-fonts', 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap', array(), null );
+			wp_enqueue_style( 'sqf-embed', plugins_url( 'assets/sqf-embed.css', SQF_PLUGIN_FILE ), array( 'sqf-form' ), SQF_PLUGIN_VERSION );
+		}
 	}
 
 	private static function token_key() {
