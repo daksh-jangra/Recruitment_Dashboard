@@ -225,6 +225,11 @@ services:
   scheduler:
     networks: [internal, outbound]
   frontend:
+    # Only the trusted edge network and the internal one. The laptop-only
+    # "integration" network must be dropped: through it, requests from
+    # 127.0.0.1:8090 arrive from an untrusted address and the visitor's real
+    # IP is lost (found on server 171, 2026-12-16).
+    networks: !override [edge, internal]
     environment:
       TRUST_UPSTREAM_FORWARDED_PROTO: "on"
       UPSTREAM_REAL_IP_ADDRESS: 172.30.250.0/24
@@ -248,8 +253,17 @@ EOF
 docker compose config --services | sort | tr '\n' ' '
 ```
 
-The list has `backend`, `clamav`, `frontend` and the others, but **not**
-`mailpit`.
+The list has `backend`, `frontend` and the others, but **not** `mailpit`
+(and not `clamav` while virus scanning is turned off).
+
+Check the visitor's real IP reaches the dashboard once it is running (step 9):
+
+```bash
+curl -s -o /dev/null -H "Host: $FRAPPE_SITE_NAME" -H "X-Forwarded-For: 203.0.113.7" http://127.0.0.1:8090/login && docker compose logs --tail 2 frontend | grep 203.0.113.7
+```
+
+Shows a log line starting with `203.0.113.7`. If it shows `172.x.x.x`
+instead, the `networks: !override` line above is missing.
 
 TODO(verify) on the first server: if `172.30.250.0/24` is already used by the
 hosting company's network (`ip route` shows it), pick another private range
