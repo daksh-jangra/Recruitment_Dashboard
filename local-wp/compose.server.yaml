@@ -21,6 +21,21 @@ services:
       resources:
         limits:
           memory: 384M  # PHP may use 256M for one upload, plus Apache
+  # Delivery timer (2026-12-16): WordPress runs its scheduled jobs (sending
+  # applications to the dashboard, retries, clean-up) only when the site is
+  # visited. This knocks every 5 minutes, so a quiet day never holds an
+  # application back. Uses the form's own image: nothing new is downloaded.
+  wp-timer:
+    image: sqf-local-wordpress:6.8.5-php8.0.15
+    restart: unless-stopped
+    init: true
+    depends_on:
+      - wordpress
+    entrypoint: ["sh", "-c", "while true; do sleep 300; curl -s -o /dev/null --max-time 120 http://wordpress/apply/wp-cron.php || true; done"]
+    deploy:
+      resources:
+        limits:
+          memory: 32M
 networks:
   default:
     ipam:
