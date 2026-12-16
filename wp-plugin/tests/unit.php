@@ -72,6 +72,15 @@ foreach ( $open as $id => $job ) {
 t_ok( $valid_shape, 'every post has a safe ID, a known category and a B.Ed./CTET rule' );
 t_eq( $open['pgt-history']['bed_ctet'] . '/' . $open['lab-assistant']['bed_ctet'] . '/' . $open['coach-boxing']['bed_ctet'], 'required/optional/hidden', 'B.Ed./CTET: required for PGT, optional for Lab Assistant, hidden for sports' );
 
+// Careers page teams (2026-12-16): every post in a team exists, none is in two teams, all 64 are placed.
+$team_jobs = array();
+foreach ( SQF_Config::teams() as $team ) {
+	$team_jobs = array_merge( $team_jobs, $team['jobs'] );
+}
+t_eq( count( $team_jobs ), count( array_unique( $team_jobs ) ), 'no post is in two careers-page teams' );
+t_eq( array_values( array_diff( $team_jobs, array_keys( $open ) ) ), array(), 'every careers-page team post is a real open post' );
+t_eq( count( $team_jobs ), 64, 'all 64 posts sit under a careers-page team' );
+
 t_section( 'Per-post age limits' );
 // Application date in these tests is 2026-12-01.
 $age_case = static function ( $job, $dob ) {

@@ -143,6 +143,59 @@
 		applyJob(false);
 	}
 
+	// --- One team's posts (inside the careers page, 2026-12-16) --------------
+	// The page sends {sqf:'team', team:'mobile'} when "Apply for this team" is
+	// clicked. Only that team's posts stay in the list, with a button to show
+	// them all again. Options are taken out rather than hidden, because phones
+	// ignore hidden options. The server still accepts any open post.
+	var teamNote = form.querySelector('[data-sqf-team-note]');
+	if (job && teamNote && job.getAttribute('data-teams') && window.parent !== window) {
+		var teamNames = {};
+		try { teamNames = JSON.parse(job.getAttribute('data-teams')) || {}; } catch (err) { teamNames = {}; }
+		var parents = (job.getAttribute('data-parents') || '').split(' ');
+		var allOptions = job.cloneNode(true);
+
+		var showTeam = function (team) {
+			var chosen = job.value;
+			var only = team && teamNames.hasOwnProperty(team) && allOptions.querySelector('option[data-team="' + team + '"]') ? team : '';
+			job.innerHTML = '';
+			Array.prototype.forEach.call(allOptions.children, function (node) {
+				if (node.tagName === 'OPTION') { job.appendChild(node.cloneNode(true)); return; }
+				var group = node.cloneNode(false);
+				Array.prototype.forEach.call(node.children, function (opt) {
+					if (!only || opt.getAttribute('data-team') === only) { group.appendChild(opt.cloneNode(true)); }
+				});
+				if (group.children.length) { job.appendChild(group); }
+			});
+			var kept = job.querySelectorAll('option[value]:not([value=""])');
+			job.value = '';
+			if (chosen && job.querySelector('option[value="' + chosen + '"]')) { job.value = chosen; }
+			else if (only && kept.length === 1) { job.value = kept[0].value; }
+			teamNote.textContent = '';
+			teamNote.hidden = !only;
+			if (only) {
+				teamNote.appendChild(document.createTextNode('Showing posts for ' + teamNames[only] + ' (' + kept.length + '). '));
+				var all = document.createElement('button');
+				all.type = 'button';
+				all.className = 'sqf-link';
+				all.textContent = 'Show all posts';
+				all.addEventListener('click', function () { showTeam(''); job.focus(); });
+				teamNote.appendChild(all);
+			}
+			applyJob(job.value !== chosen);
+		};
+
+		window.addEventListener('message', function (e) {
+			if (e.source !== window.parent || parents.indexOf(e.origin) === -1 || !e.data || e.data.sqf !== 'team') { return; }
+			showTeam(typeof e.data.team === 'string' ? e.data.team : '');
+		});
+		// Tell the page the form is ready, so a click made while it was still
+		// loading is not lost.
+		parents.forEach(function (origin) {
+			if (origin) { window.parent.postMessage({ sqf: 'ready' }, origin); }
+		});
+	}
+
 	// --- Experience totals ---------------------------------------------------
 	function parseMonth(value) {
 		var m = /^(\d{4})-(\d{2})$/.exec(value || '') || null;
