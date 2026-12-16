@@ -8,6 +8,7 @@ the dashboard will refuse. Fake content only. Needs Pillow:
 """
 import io
 import json
+import re
 import random
 import zlib
 from pathlib import Path
@@ -106,6 +107,8 @@ def phone_style_jpeg():
 
 def main():
     OUT.mkdir(exist_ok=True)
+    global PLAIN
+    PLAIN = classic_pdf([(b"<< /Type /Catalog /Pages 2 0 R >>", None), *PAGES, page()])
     jpeg, png = noisy_image("JPEG"), noisy_image("PNG")
     phone = phone_style_jpeg()
     files = {
@@ -121,6 +124,7 @@ def main():
         "photo-with-phone-trailer.jpg": (jpeg + b"SEFHfake-phone-metadata" * 4, True),
         "scan.png": (png, True),
         "phone-progressive-with-thumbnail.jpg": (phone, True),
+        "wrong-offsets.pdf": (re.sub(rb"(\d{10}) 00000 n", lambda m: b"%010d 00000 n" % (int(m.group(1)) + 7), PLAIN), True),
         # Refused by both.
         "script-on-open.pdf": (classic_pdf([
             (b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>", None), *PAGES, page(),
@@ -134,6 +138,14 @@ def main():
             (b"<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /Launch /F (calc.exe) >> >>", None), *PAGES, page(),
         ]), False),
         "xfa-in-object-stream.pdf": (objstm_pdf(b"/AcroForm << /Fields [] /XFA [] >>"), False),
+        # Damaged PDFs (2026-12-16): the dashboard's reader refuses these, so
+        # the form must too, or the applicant is thanked for an application
+        # HR never gets. Wrong offsets are repaired by the reader: accepted.
+        "no-pages.pdf": (classic_pdf([
+            (b"<< /Type /Catalog /Pages 2 0 R >>", None), (b"<< /Type /Pages /Kids [] /Count 0 >>", None),
+        ]), False),
+        "cut-off-mid-object.pdf": (PLAIN[:60] + PLAIN[-60:], False),
+        "garbage-inside.pdf": (PLAIN[:9] + bytes(len(PLAIN) - 9 - 60) + PLAIN[-60:], False),
         "cut-off-photo.jpg": (jpeg[: len(jpeg) * 6 // 10], False),
         "cut-off-scan.png": (png[: len(png) * 6 // 10], False),
         "cut-off-phone-photo.jpg": (phone[: len(phone) * 9 // 10], False),

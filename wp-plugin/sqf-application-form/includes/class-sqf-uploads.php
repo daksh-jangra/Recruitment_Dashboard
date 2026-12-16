@@ -232,6 +232,10 @@ final class SQF_Uploads {
 				$this->error( $id, "The file for {$label} is empty or could not be read. Upload it again." );
 				return null;
 			}
+			if ( self::pdf_is_damaged( $content ) ) {
+				$this->error( $id, "The file for {$label} looks damaged and cannot be opened. Open it on your computer or phone, save or print it again as a PDF, and upload that." );
+				return null;
+			}
 			if ( self::pdf_is_encrypted( $content ) ) {
 				$this->error( $id, "The file for {$label} is password-protected. Upload a version without a password." );
 				return null;
@@ -383,7 +387,60 @@ final class SQF_Uploads {
 		if ( preg_match( '#/JavaScript(?=[\s/<>\[\]()%{}]|$)#', $content ) ) {
 			return true; // Same raw backstop as the dashboard.
 		}
+		$parts = self::pdf_parts( $content );
+		return (bool) preg_match( self::PDF_ACTIVE_NAMES, $parts['outside'] . "\n" . $parts['objects'] );
+	}
+
+	/**
+	 * True if the dashboard's PDF reader would refuse the file as damaged or
+	 * as having no pages (ingest_security.inspect_pdf), 2026-12-16. That
+	 * reader repairs wrong offsets, so those are allowed; it fails when a
+	 * file holds no PDF objects (a renamed or garbage file), stops in the
+	 * middle of a stream (cut off), or has no page. Checked here so the
+	 * applicant is told now, not thanked for an application HR never gets.
+	 */
+	public static function pdf_is_damaged( $content ) {
+		$parts = self::pdf_parts( $content );
+		if ( $parts['cut_off'] ) {
+			return true;
+		}
+		$structure = $parts['outside'] . "\n" . $parts['objects'];
+		$starts    = preg_match_all( '#(?<![0-9])[0-9]+\s+[0-9]+\s+obj(?![a-zA-Z])#', $parts['outside'], $found, PREG_OFFSET_CAPTURE );
+		if ( ! $starts ) {
+			return true; // No PDF objects at all.
+		}
+		$last = end( $found[0] );
+		if ( false === strpos( $parts['outside'], 'endobj', $last[1] ) ) {
+			return true; // The last object never ends: the file was cut off.
+		}
+		if ( $parts['unread'] ) {
+			return false; // Pages may be in a part not unpacked here: the dashboard decides.
+		}
+		if ( ! preg_match( '#/Type\s*/Page(?![a-zA-Z])#', $structure ) ) {
+			return true; // No page.
+		}
+		// Page lists that are all empty: no page the reader can reach.
+		if ( preg_match_all( '#/Kids\s*\[([^\]]*)\]#', $structure, $kids ) ) {
+			return ! array_filter( $kids[1], static function ( $list ) { return '' !== trim( $list ); } );
+		}
+		return false;
+	}
+
+	/**
+	 * The PDF split for checking: 'outside' is the text outside streams,
+	 * 'objects' the inflated compressed object streams (where modern PDFs
+	 * keep most dictionaries), 'cut_off' whether a stream never ends. Page
+	 * and image data are left out: short names can occur there by chance.
+	 *
+	 * 'unread' says an object stream could not be unpacked here.
+	 *
+	 * @return array{outside: string, objects: string, cut_off: bool, unread: bool}
+	 */
+	private static function pdf_parts( $content ) {
 		$outside = '';
+		$objects = '';
+		$cut_off = false;
+		$unread  = false;
 		$offset  = 0;
 		$length  = strlen( $content );
 		while ( $offset < $length ) {
@@ -395,23 +452,30 @@ final class SQF_Uploads {
 			list( $keyword, $data ) = $start;
 			$end = strpos( $content, 'endstream', $data );
 			if ( false === $end ) {
+				$cut_off  = true;
 				$outside .= substr( $content, $offset );
 				break;
 			}
 			$dict     = substr( $content, max( $offset, $keyword - 2048 ), $keyword - max( $offset, $keyword - 2048 ) );
 			$outside .= substr( $content, $offset, $keyword - $offset );
-			if ( preg_match( '#/Type\s*/ObjStm#', $dict ) && preg_match( '#/FlateDecode#', $dict ) ) {
-				$inflated = @gzuncompress( rtrim( substr( $content, $data, $end - $data ), "\r\n" ), self::PDF_MAX_INFLATED ); // phpcs:ignore -- false on bad data.
+			$is_objstm = (bool) preg_match( '#/Type\s*/ObjStm#', $dict );
+			if ( $is_objstm && ( ! preg_match( '#/FlateDecode#', $dict ) || preg_match( '#/DecodeParms#', $dict ) || strlen( $objects ) >= self::PDF_MAX_INFLATED ) ) {
+				$unread = true;
+			} elseif ( $is_objstm ) {
+				$raw      = rtrim( substr( $content, $data, $end - $data ), "\r\n" );
+				$inflated = @gzuncompress( $raw, self::PDF_MAX_INFLATED ); // phpcs:ignore -- false on bad data.
 				if ( false === $inflated ) {
-					$inflated = @gzinflate( substr( rtrim( substr( $content, $data, $end - $data ), "\r\n" ), 2 ), self::PDF_MAX_INFLATED ); // phpcs:ignore
+					$inflated = @gzinflate( substr( $raw, 2 ), self::PDF_MAX_INFLATED ); // phpcs:ignore
 				}
-				if ( is_string( $inflated ) && preg_match( self::PDF_ACTIVE_NAMES, $inflated ) ) {
-					return true;
+				if ( is_string( $inflated ) ) {
+					$objects .= $inflated . "\n";
+				} else {
+					$unread = true;
 				}
 			}
 			$offset = $end + 9;
 		}
-		return (bool) preg_match( self::PDF_ACTIVE_NAMES, $outside );
+		return array( 'outside' => $outside, 'objects' => $objects, 'cut_off' => $cut_off, 'unread' => $unread );
 	}
 
 	/** Next "stream" keyword at or after $offset followed by an end of line: [keyword position, data position]. */
