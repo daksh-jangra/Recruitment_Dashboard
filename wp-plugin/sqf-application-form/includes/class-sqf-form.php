@@ -27,6 +27,7 @@ final class SQF_Form {
 	public static function init() {
 		add_shortcode( self::SHORTCODE, array( __CLASS__, 'shortcode' ) );
 		add_action( 'template_redirect', array( __CLASS__, 'handle_request' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'render_embedded' ), 20 );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
 		add_filter( 'document_title_parts', array( __CLASS__, 'title_parts' ) );
 		add_filter( 'document_title_separator', array( __CLASS__, 'title_separator' ) );
@@ -101,9 +102,63 @@ final class SQF_Form {
 		if ( headers_sent() ) {
 			return;
 		}
-		header( 'X-Frame-Options: SAMEORIGIN' );
-		header( "Content-Security-Policy: frame-ancestors 'self'" );
+		$origins = self::embed_origins();
+		if ( $origins ) {
+			// Embedded in the company careers page (2026-12-16): only these
+			// exact https origins may show the form. X-Frame-Options cannot
+			// list origins, so it is left out; frame-ancestors replaces it.
+			header( "Content-Security-Policy: frame-ancestors 'self' " . implode( ' ', $origins ) );
+		} else {
+			header( 'X-Frame-Options: SAMEORIGIN' );
+			header( "Content-Security-Policy: frame-ancestors 'self'" );
+		}
 		header( 'X-Content-Type-Options: nosniff' );
+	}
+
+	/**
+	 * Origins allowed to show the form inside their page (SQF_EMBED_ORIGINS in
+	 * wp-config.php), for example array( 'https://seqfast.com' ). Only exact
+	 * https origins are kept; anything else is ignored. Empty = no embedding.
+	 */
+	public static function embed_origins() {
+		if ( ! defined( 'SQF_EMBED_ORIGINS' ) || ! is_array( SQF_EMBED_ORIGINS ) ) {
+			return array();
+		}
+		$ok = array();
+		foreach ( SQF_EMBED_ORIGINS as $origin ) {
+			if ( is_string( $origin ) && preg_match( '#^https://[a-z0-9.-]+(:[0-9]{1,5})?$#', $origin ) ) {
+				$ok[] = $origin;
+			}
+		}
+		return $ok;
+	}
+
+	/**
+	 * With embedding on, the form page is sent on its own, without the theme's
+	 * header, menu and footer, so it fits inside the careers page. Runs after
+	 * handle_request(), which has already redirected after a good submission.
+	 */
+	public static function render_embedded() {
+		if ( ! self::embed_origins() || ! self::page_has_form() ) {
+			return;
+		}
+		$html = self::shortcode();
+		?><!DOCTYPE html>
+<html <?php language_attributes(); ?>>
+<head>
+<meta charset="<?php bloginfo( 'charset' ); ?>">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<?php wp_head(); ?>
+<style>html,body{margin:0;background:transparent}body.sqf-embedded{padding:4px 2px 24px}</style>
+</head>
+<body class="sqf-embedded">
+<?php echo $html; // phpcs:ignore WordPress.Security.EscapeOutput -- built and escaped by render_form() / render_confirmation(). ?>
+<?php wp_footer(); ?>
+</body>
+</html>
+<?php
+		exit;
 	}
 
 	public static function handle_request() {

@@ -8,6 +8,29 @@
 	var form = document.querySelector('.sqf-apply .sqf-form');
 	document.documentElement.classList.add('sqf-js');
 
+	// Shown inside the company careers page (2026-12-16): tell that page how
+	// tall the form is, so it has no scrollbar of its own, and ask it to bring
+	// the form into view when a new page loads (errors or confirmation). The
+	// careers page checks that the message comes from this site.
+	if (window.parent !== window && document.body.classList.contains('sqf-embedded')) {
+		var lastHeight = 0;
+		var sendHeight = function () {
+			var h = Math.ceil(document.documentElement.scrollHeight);
+			if (h !== lastHeight) {
+				lastHeight = h;
+				window.parent.postMessage({ sqf: 'height', height: h }, '*');
+			}
+		};
+		window.addEventListener('load', sendHeight);
+		window.addEventListener('resize', sendHeight);
+		if (window.ResizeObserver) { new ResizeObserver(sendHeight).observe(document.body); }
+		setInterval(sendHeight, 1000);
+		sendHeight();
+		if (document.getElementById('sqf-error-summary') || document.querySelector('.sqf-confirmation, .sqf-done')) {
+			window.parent.postMessage({ sqf: 'top' }, '*');
+		}
+	}
+
 	var summary = document.getElementById('sqf-error-summary');
 	if (summary) {
 		summary.focus();
