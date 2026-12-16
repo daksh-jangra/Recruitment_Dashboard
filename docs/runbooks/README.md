@@ -3,6 +3,12 @@
 Written 2026-12-10 (phase 4, checkpoint 5). Dashboard app 0.3.19, form
 plugin 0.6.0.
 
+**Start with [10-as-built.md](10-as-built.md)** (2026-12-16): what was
+actually built and is running today (dashboard 0.3.20 and the form on the
+dashboard server, shown inside the careers page on seqfast.com), how to
+update it, how to put it back, and what is still open. Where it differs from
+the guides below, guide 10 is right.
+
 These guides take the HR dashboard and the application form live. Each step
 has the exact commands and a "Check it worked" line. Do the steps in order.
 If a check fails, stop and fix it before going on.
@@ -23,6 +29,7 @@ Use fake data only until the HR acceptance test has passed on the server.
 | 7 | [07-backups.md](07-backups.md) | Daily encrypted backups off the server, and a restore test |
 | 8 | [08-monitoring.md](08-monitoring.md) | What to check, and the alert email for failed deliveries |
 | 9 | [09-rollback.md](09-rollback.md) | Going back to the old forms if something goes wrong |
+| 10 | [10-as-built.md](10-as-built.md) | **What is running today**, updates, putting things back, open items |
 
 Guide 6 (email) must be done before anyone signs in to the dashboard, because
 every sign-in needs a code sent by email. The usual order is 1, 2, 4, 6, 5,
