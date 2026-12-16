@@ -103,26 +103,7 @@ EOF
 **Check it worked:** prints `Disabled a test login.` once (the other two test
 logins are already off). Nothing is deleted; history stays intact.
 
-### Step 4. Take over the passwords and keys
-
-All passwords and secrets are in the two `.env` files on the dashboard
-server (`/opt/recruitment/local-frappe/.env` and
-`/opt/recruitment/local-wp/.env`). Guide 4 lists each one and what it is
-for. Copy them into the company's password store; never into email, chat
-or git.
-
-### Step 5. Remove the developer's access
-
-On **both** servers, remove the developer's SSH key:
-
-```bash
-nano ~/.ssh/authorized_keys
-```
-
-Delete the developer's line (ask them which one), save, and check you can
-still sign in from a second window before closing the first.
-
-### Step 6. Final sign-off
+### Step 4. Final sign-off
 
 Go through `docs/go_no_go.md` and tick each item.
 
@@ -329,7 +310,7 @@ staff must do", step 3.
   "Are applications stuck?"). Setting up email for the form (guide 6 values
   in `local-wp`) would make failed deliveries reach a staff inbox.
 - **"First things staff must do"** (top of this guide): HR accounts, test
-  login off, passwords and keys, developer access removed, final sign-off.
+  login off, final sign-off.
 - The dashboard may move to another web address later. That needs guide 2
   (address and certificate), the Apache file above, `WP_HOME` and the
   ingest URL in `local-wp/.env`, and the frame address on the careers page.
