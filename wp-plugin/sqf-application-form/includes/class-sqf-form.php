@@ -473,7 +473,21 @@ final class SQF_Form {
 		self::label( 'sqf-job', 'Position applied for', true );
 		self::error_text( 'sqf-job', $errors );
 		$described = self::described( 'sqf-job', $errors, true );
-		echo '<select id="sqf-job" name="job"' . $described . ' required>';
+		// Inside the careers page: which team each post is in, and the teams'
+		// names, so the page can ask for one team's posts (2026-12-16).
+		$team_of    = array();
+		$team_names = array();
+		if ( self::embed_origins() ) {
+			foreach ( SQF_Config::teams() as $team => $info ) {
+				$team_names[ $team ] = $info['label'];
+				foreach ( $info['jobs'] as $team_job ) {
+					$team_of[ $team_job ] = $team;
+				}
+			}
+			echo '<p class="sqf-team-note" data-sqf-team-note hidden></p>';
+		}
+		echo '<select id="sqf-job" name="job"' . $described . ' required'
+			. ( $team_names ? ' data-teams="' . esc_attr( wp_json_encode( $team_names ) ) . '" data-parents="' . esc_attr( implode( ' ', self::embed_origins() ) ) . '"' : '' ) . '>';
 		echo '<option value="">Select a position</option>';
 		// Grouped by category so a long list is easy to scan.
 		foreach ( SQF_Config::categories() as $category => $group_label ) {
@@ -493,7 +507,7 @@ final class SQF_Form {
 					list( $min_age, $max_age ) = SQF_Config::age_range( $job );
 					$age_attr = ' data-age="' . esc_attr( $min_age . '-' . $max_age ) . '"';
 				}
-				echo '<option value="' . esc_attr( $id ) . '" data-category="' . esc_attr( $job['category'] ) . '" data-bed-ctet="' . esc_attr( $job['bed_ctet'] ) . '" data-pg="' . ( empty( $job['pg_required'] ) ? '0' : '1' ) . '"' . $age_attr . sqf_selected_attr( $job_id === $id ) . '>' . esc_html( $job['title'] ) . '</option>';
+				echo '<option value="' . esc_attr( $id ) . '" data-category="' . esc_attr( $job['category'] ) . '" data-bed-ctet="' . esc_attr( $job['bed_ctet'] ) . '" data-pg="' . ( empty( $job['pg_required'] ) ? '0' : '1' ) . '"' . $age_attr . ( isset( $team_of[ $id ] ) ? ' data-team="' . esc_attr( $team_of[ $id ] ) . '"' : '' ) . sqf_selected_attr( $job_id === $id ) . '>' . esc_html( $job['title'] ) . '</option>';
 			}
 			echo '</optgroup>';
 		}

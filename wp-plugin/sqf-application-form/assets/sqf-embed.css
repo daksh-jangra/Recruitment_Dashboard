@@ -199,3 +199,14 @@ body.sqf-embedded .sqf-apply .sqf-confirmation {
 	background: var(--seq-surface);
 	padding: 20px 24px;
 }
+
+/* "Showing posts for Mobile development (3). Show all posts" */
+body.sqf-embedded .sqf-apply .sqf-team-note {
+	margin: 0 0 8px;
+	padding: 8px 12px;
+	background: #e8f4fb;
+	border-radius: 4px;
+	font-size: .95rem;
+	color: var(--seq-ink-2);
+}
+body.sqf-embedded .sqf-apply .sqf-team-note .sqf-link { padding: 0; min-height: 0; font-weight: 600; }

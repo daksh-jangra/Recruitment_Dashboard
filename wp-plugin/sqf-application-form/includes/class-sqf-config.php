@@ -151,6 +151,40 @@ final class SQF_Config {
 		);
 	}
 
+	/**
+	 * The teams on the company careers page (seqfast.com/new_data, 2026-12-16)
+	 * and the posts under each. When someone clicks "Apply for this team",
+	 * the page asks the form to list only that team's posts. A post may sit
+	 * in no team; it still shows under "Show all posts".
+	 *
+	 * @return array<string, array{label: string, jobs: string[]}>
+	 */
+	public static function teams() {
+		$sports = array( 'archery', 'athletics', 'badminton', 'boxing', 'lawn-tennis', 'shooting', 'swimming', 'table-tennis', 'weightlifting', 'wrestling' );
+		$pe     = array(
+			'pgt-physical-education', 'pgt-political-science', 'pgt-history', 'pgt-commerce', 'pgt-hindi', 'pgt-english',
+			'tgt-drawing', 'tgt-social-studies', 'tgt-math', 'tgt-science', 'tgt-computer-science', 'tgt-hindi', 'tgt-english',
+			'yoga-teacher',
+		);
+		foreach ( $sports as $sport ) {
+			$pe[] = 'head-coach-' . $sport;
+			$pe[] = 'coach-' . $sport;
+			$pe[] = 'assistant-coach-' . $sport;
+		}
+		$pe = array_merge( $pe, array( 'gym-instructor', 'swimming-lifeguard', 'strength-conditioning-trainer', 'sports-nutritionist', 'physiotherapist' ) );
+		return array(
+			'software'   => array( 'label' => 'Software engineering', 'jobs' => array( 'java-developer', 'dotnet-core-developer', 'angular-developer' ) ),
+			'mobile'     => array( 'label' => 'Mobile development', 'jobs' => array( 'android-developer', 'react-native-developer', 'ios-developer' ) ),
+			'data'       => array( 'label' => 'Data and analytics', 'jobs' => array() ),
+			'video'      => array( 'label' => 'Video and animation', 'jobs' => array( 'illustrator-curriculum' ) ),
+			'pe'         => array( 'label' => 'PE teachers and coaches', 'jobs' => $pe ),
+			'programmes' => array( 'label' => 'Programmes and field operations', 'jobs' => array( 'project-lead', 'executive-assistant' ) ),
+			'crm'        => array( 'label' => 'Customer Relationship Managers', 'jobs' => array() ),
+			'sales'      => array( 'label' => 'Regional Sales Managers', 'jobs' => array( 'regional-manager', 'sales-marketing' ) ),
+			'support'    => array( 'label' => 'Hostel and support staff', 'jobs' => array( 'warden-female', 'warden-male', 'lab-assistant', 'multi-tasking-staff' ) ),
+		);
+	}
+
 	/** @return array{0: int, 1: int} Minimum and maximum age for a job. */
 	public static function age_range( array $job ) {
 		return array(
