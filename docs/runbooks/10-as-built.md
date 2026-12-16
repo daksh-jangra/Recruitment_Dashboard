@@ -11,6 +11,14 @@ repository is public). They are kept with staff (guide 4). Below,
 `<DASHBOARD_SSH>` means the SSH command for the dashboard server and
 `<WEBSITE_SSH>` the one for the website server.
 
+## How to use the commands in this guide
+
+Each grey box is **one command**. Copy the whole box, paste it into the
+server window and press Enter. In print, a long command wraps onto two or
+more lines; it is still one command. When a step has several boxes, they are
+marked **Command 1 of 2**, **Command 2 of 2** and so on: run them one at a
+time, in that order, and wait for each to finish.
+
 ## Links
 
 | What | Link | Who uses it |
@@ -33,7 +41,7 @@ Do this on the dashboard server. Real names and emails are typed only at the
 prompts, never written anywhere else.
 
 1. Sign in to the dashboard server: `<DASHBOARD_SSH>`
-2. Run the account script:
+2. Run the account script (one command):
 
 ```bash
 ./hr-account.sh
@@ -74,34 +82,25 @@ mailbox) is still on, so the dashboard was never left without a way in. As
 soon as HR has signed in (step 2), turn it off. Until then that mailbox can
 reset its password and see every application.
 
-On the dashboard server:
+On the dashboard server, run these two commands, one after the other.
+
+**Command 1 of 2:** go to the dashboard folder.
 
 ```bash
-cd /opt/recruitment/local-frappe && export FRAPPE_SITE_NAME="$(grep '^FRAPPE_SITE_NAME=' .env | cut -d= -f2-)"
+cd /opt/recruitment/local-frappe
 ```
+
+**Command 2 of 2:** turn off the test logins. It asks whether HR has signed
+in; type `yes` and press Enter.
 
 ```bash
-docker compose exec -T -e FRAPPE_SITE_NAME backend env/bin/python - <<'EOF'
-import os
-os.chdir("/home/frappe/frappe-bench/sites")
-import frappe
-from frappe.sessions import clear_sessions
-frappe.init(site=os.environ["FRAPPE_SITE_NAME"], sites_path=".")
-frappe.connect()
-try:
-    for user in frappe.get_all("User", filters={"enabled": 1}, pluck="name"):
-        if user.split("@")[0].endswith(("+admin", "+manager", "+interviewer")):
-            frappe.db.set_value("User", user, "enabled", 0)
-            clear_sessions(user=user, force=True)
-            print("Disabled a test login.")
-    frappe.db.commit()
-finally:
-    frappe.destroy()
-EOF
+./disable-test-logins.sh
 ```
 
-**Check it worked:** prints `Disabled a test login.` once (the other two test
-logins are already off). Nothing is deleted; history stays intact.
+**Check it worked:** it prints `Turned off 1 test login(s). Test logins still
+on: 0`. Nothing is deleted; history stays intact. To only look, without
+changing anything, run `./disable-test-logins.sh --check` (from the same
+folder).
 
 ### Step 4. Final sign-off
 
@@ -138,12 +137,15 @@ page). The careers page is only on `seqfast.com`.
 | Form plugin | `/opt/recruitment/wp-plugin/sqf-application-form`, read straight from the code copy |
 | Web server | The server's own Apache. `/etc/apache2/sites-available/hiring.seqfast.com-le-ssl.conf` sends `/apply/` to the form (`127.0.0.1:8091`) and everything else to the dashboard (`127.0.0.1:8090`). Backup of the file before the form was added: `.bak-before-apply` |
 | Account script | `~/hr-account.sh` in the server user's home (guide 5; option 5 = Director) |
+| Test-login switch-off | `/opt/recruitment/local-frappe/disable-test-logins.sh` (`--check` only counts) |
 
 Both Docker projects listen on the server's own loopback only; Apache is the
 only way in from outside. The form's admin pages (`/apply/wp-admin`,
 `wp-login.php`, `xmlrpc.php`, `wp-json`) are blocked on purpose.
 
 ### Quick health check
+
+**Command** (run it on any computer):
 
 ```bash
 for u in https://seqfast.com/new_data/careers.html https://hiring.seqfast.com/apply/ https://hiring.seqfast.com/login; do curl -s -o /dev/null -w "%{http_code}  $u\n" "$u"; done
@@ -153,9 +155,13 @@ for u in https://seqfast.com/new_data/careers.html https://hiring.seqfast.com/ap
 
 On the dashboard server:
 
+**Command 1 of 2:** the dashboard.
+
 ```bash
 cd /opt/recruitment/local-frappe && docker compose ps --format '{{.Service}} {{.Status}}'
 ```
+
+**Command 2 of 2:** the form.
 
 ```bash
 cd /opt/recruitment/local-wp && docker compose ps --format '{{.Service}} {{.Status}}'
@@ -166,6 +172,8 @@ cd /opt/recruitment/local-wp && docker compose ps --format '{{.Service}} {{.Stat
 `wordpress` and `wp-timer`.
 
 ### Are applications stuck?
+
+**Command** (on the dashboard server):
 
 ```bash
 cd /opt/recruitment/local-wp && docker compose exec -T wordpress sh -c 'echo "waiting: $(ls /var/sqf-outbox/submissions | wc -l)"; grep -E "event=(delivered|delivery_failed)" /var/log/wordpress/debug.log | tail -5'
@@ -185,13 +193,17 @@ Always update the dashboard before the form when both change.
 
 ### The form (plugin)
 
-The form reads the plugin straight from the code copy, so pulling is enough:
+The form reads the plugin straight from the code copy, so pulling is enough.
+
+**Command:**
 
 ```bash
 cd /opt/recruitment && git pull --ff-only origin main
 ```
 
-**Check it worked:** the form page loads the new version:
+**Check it worked:** the form page loads the new version.
+
+**Command:**
 
 ```bash
 curl -s https://hiring.seqfast.com/apply/ | grep -o 'sqf-form.js?ver=[0-9.]*'
@@ -199,9 +211,13 @@ curl -s https://hiring.seqfast.com/apply/ | grep -o 'sqf-form.js?ver=[0-9.]*'
 
 ### The dashboard
 
+**Command 1 of 2:** get the new code, build, restart (takes a few minutes).
+
 ```bash
 cd /opt/recruitment && git pull --ff-only origin main && cd local-frappe && ./build.sh && docker compose up -d --wait
 ```
+
+**Command 2 of 2:** update the database.
 
 ```bash
 docker compose exec -T backend bench --site "$(grep '^FRAPPE_SITE_NAME=' .env | cut -d= -f2-)" migrate
@@ -217,7 +233,9 @@ keeps taking applications and delivers them once the dashboard is back.
 ### The careers page
 
 The page is a plain file on the website server. To change it, copy it to
-your computer, edit it, keep a backup on the server, then put it back:
+your computer, edit it, keep a backup on the server, then put it back.
+
+**Command** (makes the backup):
 
 ```bash
 <WEBSITE_SSH> 'cd /var/www/seqfast/new_data && cp -p careers.html careers.html.bak-$(date +%F)'
@@ -268,6 +286,8 @@ loaded in guide 1, step 11); a new post must be added there too.
 ## HR accounts
 
 See guide 5. On the dashboard server:
+
+**Command:**
 
 ```bash
 ./hr-account.sh
