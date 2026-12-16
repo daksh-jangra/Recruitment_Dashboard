@@ -50,8 +50,13 @@ out.append("internal_is_isolated=" + str(n["internal"].get("internal") is True))
 out.append("integration_members=" + ",".join(sorted(k for k, v in s.items() if "integration" in v.get("networks", {}))))
 out.append("no_platform_forced=" + str(not any("platform" in v for v in s.values())))
 out.append("db_redis_pinned=" + str(all("@sha256:" in s[x]["image"] for x in ["db", "redis-cache", "redis-queue"])))
-out.append("clamav_pinned=" + str("@sha256:" in s["clamav"]["image"]))
-out.append("clamav_networks=" + ",".join(sorted(s["clamav"].get("networks", {}))))
+# ClamAV may be switched off on purpose (RECRUITMENT_SCAN_DISABLED=1, service
+# commented out) to save memory on small servers. Check whichever setup is in use.
+out.append("clamav_present=" + str("clamav" in s))
+if "clamav" in s:
+    out.append("clamav_pinned=" + str("@sha256:" in s["clamav"]["image"]))
+    out.append("clamav_networks=" + ",".join(sorted(s["clamav"].get("networks", {}))))
+out.append("scan_disabled=" + str(s["backend"].get("environment", {}).get("RECRUITMENT_SCAN_DISABLED", "")))
 mp = s["mailpit"]
 out.append("mailpit_bind=" + ",".join(str(p.get("host_ip", "")) + ":" + str(p.get("published")) + ">" + str(p.get("target")) for p in mp.get("ports", [])))
 out.append("mailpit_pinned=" + str("@sha256:" in mp["image"]))
@@ -72,8 +77,14 @@ check "isolated network has no outside access (internal: true)" "$(sv internal_i
 check "only the frontend joins the shared integration network" "$(sv integration_members)" "frontend"
 check "no forced CPU platform (native on Apple Silicon)" "$(sv no_platform_forced)" "True"
 check "MariaDB and Redis images pinned by digest" "$(sv db_redis_pinned)" "True"
-check "ClamAV image pinned by digest" "$(sv clamav_pinned)" "True"
-check "ClamAV only on the isolated network plus its update network" "$(sv clamav_networks)" "internal,updates"
+if [ "$(sv clamav_present)" = "True" ]; then
+  check "ClamAV image pinned by digest" "$(sv clamav_pinned)" "True"
+  check "ClamAV only on the isolated network plus its update network" "$(sv clamav_networks)" "internal,updates"
+  scanner_svc="clamav"
+else
+  check "virus scanning deliberately disabled (no clamav service)" "$(sv scan_disabled)" "1"
+  scanner_svc=""
+fi
 check "Mailpit image pinned by digest" "$(sv mailpit_pinned)" "True"
 check "Mailpit web inbox on loopback only (SMTP not published)" "$(sv mailpit_bind)" "127.0.0.1:$mail_port>8025"
 check "Mailpit on the isolated network plus its own inbox network" "$(sv mailpit_networks)" "internal,mailui"
@@ -81,7 +92,7 @@ check "nothing else joins the inbox network" "$(sv mailui_members)" "mailpit"
 check "Mailpit runs read-only as an unprivileged user" "$(sv mailpit_read_only)" "True"
 
 # --- Running stack ------------------------------------------------------------
-for svc in db redis-cache redis-queue backend frontend clamav mailpit; do
+for svc in db redis-cache redis-queue backend frontend $scanner_svc mailpit; do
   state="$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q "$svc")" 2>/dev/null)"
   check "$svc is healthy" "$state" "healthy"
 done

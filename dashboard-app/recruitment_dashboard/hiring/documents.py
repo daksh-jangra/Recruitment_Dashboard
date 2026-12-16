@@ -147,6 +147,17 @@ def _quarantine(file_url, content):
     os.replace(path, target)
 
 
+def scanning_disabled():
+    """True only when virus scanning is deliberately turned off.
+
+    Controlled by RECRUITMENT_SCAN_DISABLED. An unset or empty value leaves
+    scanning ON, so scanning can never be switched off by accident or by a
+    missing config. When it is on, uploaded files are marked clean WITHOUT
+    being scanned (the audit trail records "disabled" as the engine).
+    """
+    return os.environ.get("RECRUITMENT_SCAN_DISABLED", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def scan_file(file_url):
     """Scan one stored file (shared by every slot using it). Raises ScannerUnavailable."""
     content = read_file(file_url)
@@ -155,15 +166,21 @@ def scan_file(file_url):
         _set_for_file(file_url, {"status": rules.SCAN_QUARANTINED, "finding": "File missing",
                                  "scanned_at": now_datetime()})
         return rules.SCAN_QUARANTINED
-    engine = scanner.version()
-    result, signature = scanner.scan_bytes(content)
-    if result == "infected":
-        _quarantine(file_url, content)
-        _set_for_file(file_url, {"status": rules.SCAN_QUARANTINED, "finding": signature, "engine": engine,
-                                 "scanned_at": now_datetime()})
-        for row in frappe.get_all(DOC, filters={"file_url": file_url}, fields=["applicant", "field"]):
-            _event(row.applicant, "Document held by virus scan", rules.SLOT_BY_FIELD.get(row.field, ("", row.field))[1])
-        return rules.SCAN_QUARANTINED
+    if scanning_disabled():
+        # Scanning is turned off: skip clamd entirely so the pipeline keeps
+        # flowing (no scanner to reach, so no "unavailable" hold). The file is
+        # accepted UNSCANNED and recorded with engine "disabled".
+        engine = "disabled"
+    else:
+        engine = scanner.version()
+        result, signature = scanner.scan_bytes(content)
+        if result == "infected":
+            _quarantine(file_url, content)
+            _set_for_file(file_url, {"status": rules.SCAN_QUARANTINED, "finding": signature, "engine": engine,
+                                     "scanned_at": now_datetime()})
+            for row in frappe.get_all(DOC, filters={"file_url": file_url}, fields=["applicant", "field"]):
+                _event(row.applicant, "Document held by virus scan", rules.SLOT_BY_FIELD.get(row.field, ("", row.field))[1])
+            return rules.SCAN_QUARANTINED
 
     values = {"status": rules.SCAN_CLEAN, "finding": None, "engine": engine, "scanned_at": now_datetime()}
     ext = rules.file_type(file_url)

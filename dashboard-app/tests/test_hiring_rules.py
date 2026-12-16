@@ -322,6 +322,31 @@ class DocumentRulesTest(unittest.TestCase):
             if old is not None:
                 os.environ["RECRUITMENT_CLAMAV_ADDRESS"] = old
 
+    def test_scan_disabled_switch_defaults_to_scanning_on(self):
+        # documents.py needs Frappe, so load only scanning_disabled() from its source.
+        import os
+
+        src = (PACKAGE_ROOT / "hiring" / "documents.py").read_text()
+        fn = next(n for n in ast.parse(src).body
+                  if isinstance(n, ast.FunctionDef) and n.name == "scanning_disabled")
+        ns = {"os": os}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "documents.py", "exec"), ns)
+        scanning_disabled = ns["scanning_disabled"]
+
+        old = os.environ.pop("RECRUITMENT_SCAN_DISABLED", None)
+        try:
+            self.assertFalse(scanning_disabled())  # unset: scanning stays on
+            for off in ("1", "true", "YES", " on "):
+                os.environ["RECRUITMENT_SCAN_DISABLED"] = off
+                self.assertTrue(scanning_disabled(), off)
+            for on in ("", "0", "false", "no", "off", "disabled"):
+                os.environ["RECRUITMENT_SCAN_DISABLED"] = on
+                self.assertFalse(scanning_disabled(), on)
+        finally:
+            os.environ.pop("RECRUITMENT_SCAN_DISABLED", None)
+            if old is not None:
+                os.environ["RECRUITMENT_SCAN_DISABLED"] = old
+
     def test_record_template_escapes_every_value(self):
         import re
 
