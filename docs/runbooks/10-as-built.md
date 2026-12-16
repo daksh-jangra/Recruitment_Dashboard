@@ -11,6 +11,121 @@ repository is public). They are kept with staff (guide 4). Below,
 `<DASHBOARD_SSH>` means the SSH command for the dashboard server and
 `<WEBSITE_SSH>` the one for the website server.
 
+## Links
+
+| What | Link | Who uses it |
+|---|---|---|
+| Careers page (applicants apply here) | https://seqfast.com/new_data/careers.html | Applicants |
+| Application form on its own | https://hiring.seqfast.com/apply/ | Shown inside the careers page |
+| Dashboard sign-in | https://hiring.seqfast.com/login | HR staff |
+| HR screen (after sign-in) | https://hiring.seqfast.com/hiring | HR staff |
+| Code and all guides | https://github.com/daksh-jangra/Recruitment_Dashboard | Developers |
+
+## First things staff must do (in this order)
+
+The system is live and taking applications. These steps are left for staff,
+because they need real names, email addresses and passwords that the
+developer must never see.
+
+### Step 1. Create the HR accounts
+
+Do this on the dashboard server. Real names and emails are typed only at the
+prompts, never written anywhere else.
+
+1. Sign in to the dashboard server: `<DASHBOARD_SSH>`
+2. Run the account script:
+
+```bash
+./hr-account.sh
+```
+
+3. For each person, answer the prompts: work email, first name, last name,
+   then the role number. Create them in this order:
+
+| Order | Person | Role number | What they get |
+|---|---|---|---|
+| 1 | HR | **1** (Hiring Admin) | Everything: applications, stages, interviews, settings, HR team |
+| 2 | The Boss | **5** (Director) | Same powers and emails as Hiring Admin, shown as "Director" |
+| 3 | Admin manager | **2** (Hiring Manager) | Daily work on applications and interviews, no settings |
+
+4. After each person the script prints `Created as ... A 'set your password'
+   email was sent.` Type `y` to add the next person, `n` when done.
+
+**Check it worked:** the script ends with `== ACCOUNTS DONE`.
+
+### Step 2. Each person signs in for the first time
+
+Tell each person (in person or by phone, not in a shared document):
+
+1. Open the newest email called **"Password Reset"** and choose a password.
+   Each new reset email cancels the one before.
+2. Go to https://hiring.seqfast.com/login and type email and password.
+3. Type the 6-digit code that arrives by email (valid 5 minutes).
+
+Lost the email? Use **Forgot password?** on the sign-in page.
+
+**Check it worked:** they land on the HR screen. HR can see all three people
+under **Settings > HR team**, each shown as active with the right role.
+
+### Step 3. Turn off the test admin login
+
+A test login (an address ending in `+admin@...`, a developer's personal
+mailbox) is still on, so the dashboard was never left without a way in. As
+soon as HR has signed in (step 2), turn it off. Until then that mailbox can
+reset its password and see every application.
+
+On the dashboard server:
+
+```bash
+cd /opt/recruitment/local-frappe && export FRAPPE_SITE_NAME="$(grep '^FRAPPE_SITE_NAME=' .env | cut -d= -f2-)"
+```
+
+```bash
+docker compose exec -T -e FRAPPE_SITE_NAME backend env/bin/python - <<'EOF'
+import os
+os.chdir("/home/frappe/frappe-bench/sites")
+import frappe
+from frappe.sessions import clear_sessions
+frappe.init(site=os.environ["FRAPPE_SITE_NAME"], sites_path=".")
+frappe.connect()
+try:
+    for user in frappe.get_all("User", filters={"enabled": 1}, pluck="name"):
+        if user.split("@")[0].endswith(("+admin", "+manager", "+interviewer")):
+            frappe.db.set_value("User", user, "enabled", 0)
+            clear_sessions(user=user, force=True)
+            print("Disabled a test login.")
+    frappe.db.commit()
+finally:
+    frappe.destroy()
+EOF
+```
+
+**Check it worked:** prints `Disabled a test login.` once (the other two test
+logins are already off). Nothing is deleted; history stays intact.
+
+### Step 4. Take over the passwords and keys
+
+All passwords and secrets are in the two `.env` files on the dashboard
+server (`/opt/recruitment/local-frappe/.env` and
+`/opt/recruitment/local-wp/.env`). Guide 4 lists each one and what it is
+for. Copy them into the company's password store; never into email, chat
+or git.
+
+### Step 5. Remove the developer's access
+
+On **both** servers, remove the developer's SSH key:
+
+```bash
+nano ~/.ssh/authorized_keys
+```
+
+Delete the developer's line (ask them which one), save, and check you can
+still sign in from a second window before closing the first.
+
+### Step 6. Final sign-off
+
+Go through `docs/go_no_go.md` and tick each item.
+
 ## The three pieces
 
 | What | Address | Runs on |
@@ -128,7 +243,7 @@ your computer, edit it, keep a backup on the server, then put it back:
 ```
 
 Upload the edited file as `careers-test.html` first, check
-https://seqfast.com/new_data/careers-test.html, then rename it to
+`https://seqfast.com/new_data/careers-test.html` (it exists only while you test), then rename it to
 `careers.html` and delete the test copy.
 
 What the page needs for the form, and must keep:
@@ -182,9 +297,8 @@ emails as Hiring Admin, shown as "Director"), **2** for the admin manager
 (Hiring Manager). Each person gets a "set your password" email.
 
 Test accounts: the manager and interviewer test logins are **disabled**. The
-admin test login is still **on**, so someone can sign in until the real
-accounts work. Disable it (guide 5, step 4) once the real HR Admin has
-signed in.
+admin test login is still **on** until HR has signed in; see "First things
+staff must do", step 3.
 
 ## Putting things back
 
@@ -214,10 +328,8 @@ signed in.
 - **Failure alert email** from the form is not set up on this server (see
   "Are applications stuck?"). Setting up email for the form (guide 6 values
   in `local-wp`) would make failed deliveries reach a staff inbox.
-- **Real HR accounts** (above), then disable the admin test login.
-- **Secrets to staff** (guide 4), and remove the developer's SSH access from
-  both servers.
-- **Go/no-go checklist** (`docs/go_no_go.md`): final sign-off.
+- **"First things staff must do"** (top of this guide): HR accounts, test
+  login off, passwords and keys, developer access removed, final sign-off.
 - The dashboard may move to another web address later. That needs guide 2
   (address and certificate), the Apache file above, `WP_HOME` and the
   ingest URL in `local-wp/.env`, and the frame address on the careers page.
